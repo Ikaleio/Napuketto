@@ -1,14 +1,4 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026-present Koishi-CE contributors.
 
-# Socket for GitHub（供应链扫描 App）的仓库级声明式配置。
-#
-# 该 App 安装在 GitHub 网页侧（github.com/apps/socket-security → Install →
-# 选 Koishi-CE 组织并仅勾选本仓库），无需 API key、不消耗 Actions 分钟；
-# 装好后对触达依赖清单（bun.lock / 各包 package.json）的 PR 自动出风险
-# 告警评论与 check run，检测面含 install scripts、telemetry、已知恶意包、
-# typosquat 等（公开仓免费计划覆盖）。
-#
 # schema 为 v2，五个顶层键：version / projectIgnorePaths / issueRules /
 # githubApp（解析器 SocketDev/socket-config-js，additionalProperties: false，
 # 多余键被静默丢弃）；仅支持放在仓库根目录。当前全部取默认值，显式写出
