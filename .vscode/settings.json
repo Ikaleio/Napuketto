@@ -44,4 +44,12 @@
         "git-hooks": "hook",
         "releases": "tasks"
     },
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.expand": false,
+    "explorer.fileNesting.patterns": {
+        ".gitignore": ".gitattributes, .gitmodules",
+        "biome.json": ".editorconfig, .fallowrc.jsonc",
+        "codecov.yml": "socket.yml",
+        "package.json": "pnpm-lock.yaml, pnpm-workspace.yaml",
+    }
 }
