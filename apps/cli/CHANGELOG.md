@@ -1,5 +1,11 @@
 # @napuketto/cli
 
+## 0.15.2
+
+### Patch Changes
+
+- @napuketto/adapter@0.27.1
+
 ## 0.15.1
 
 ### Patch Changes
