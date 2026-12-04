@@ -1,5 +1,12 @@
 # @napuketto/cli
 
+## 0.15.10
+
+### Patch Changes
+
+- Updated dependencies [c438fda]
+  - @napuketto/adapter@0.27.8
+
 ## 0.15.9
 
 ### Patch Changes
