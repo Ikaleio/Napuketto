@@ -31,8 +31,9 @@
         "pnpm": ">=12.0.0"
     },
     "scripts": {
-        "prepare": "git config core.hooksPath tooling/git-hooks && pnpm -r build",
+        "prepare": "git config core.hooksPath tooling/git-hooks && pnpm build:quiet",
         "build": "pnpm -r build",
+        "build:quiet": "pnpm -r --silent build -- --logLevel error",
         "dev": "node --experimental-strip-types tooling/sandbox/index.ts run",
         "start": "node --experimental-strip-types tooling/sandbox/index.ts run",
         "config": "node --experimental-strip-types tooling/sandbox/index.ts config",
@@ -44,7 +45,7 @@
         "lint": "biome lint .",
         "test": "vitest run",
         "test:watch": "vitest",
-        "test:quiet": "vitest run --reporter=dot --silent=true",
+        "test:quiet": "vitest run --reporter=agent --silent=true",
         "test:coverage": "vitest run --coverage",
         "test:health": "vitest run --coverage && pnpm exec fallow health --coverage coverage/coverage-final.json",
         "changeset": "changeset",

@@ -43,18 +43,19 @@ Napuketto：基于 QQ NT 原生模块（`wrapper.node`）的自托管机器人�
 2. **精准门禁命令**（严禁日常无脑跑全量 `pnpm test` 或 `test:coverage` / `test:health`；死代码与健康度仅按需手动审计，不作日常阻断）：
 
    ```
-   # 1. 日常单包/单文件测试（静默日志 + 点状输出，省 90% 上下文）
+   # 1. 日常单包/单文件测试（静默日志 + agent 摘要输出，省上下文）
    pnpm test:quiet packages/<pkg>                  # 测单个包
    pnpm test:quiet packages/<pkg>/tests/xxx.test.ts # 测单个文件
 
-   # 2. 单包构建（避免全仓 pnpm -r build 刷屏）
-   pnpm --filter @napuketto/<pkg> build
+   # 2. 单包/全仓静默构建（--logLevel error 抑制 tsdown 常规刷屏）
+   pnpm --filter @napuketto/<pkg> build -- --logLevel error
+   pnpm build:quiet
 
    # 3. 静态检查与自动修复（Biome + TS 7.0，成功时几乎零输出）
    pnpm fix
 
-   # 4. 最终交卷前全量验证（静态检查 + 架构边界 + 全量静默测试）
-   pnpm check && pnpm exec fallow architecture --boundaries && pnpm test:quiet
+   # 4. 最终交卷前全量验证（pnpm check 已含 biome + tsc + test:quiet，勿重复跑 test:quiet）
+   pnpm check && pnpm exec fallow architecture --boundaries
    ```
 3. **版本记录（Changesets 强制）**：凡涉及用户可见改动（feat / fix / refactor），必须在 `.changeset/` 编写条目（0.x 阶段：破坏性改动用 `minor`，修复用 `patch`；纯文档/chore 无需编写）。
 4. **提交约束**：一切改动走 PR；若修改了 `package.json`、`pnpm-workspace.yaml` 或 submodule 指针，必须同步提交更新后的 `pnpm-lock.yaml`（git hook 强制校验）。
