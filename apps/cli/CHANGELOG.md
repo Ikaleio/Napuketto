@@ -1,5 +1,13 @@
 # @napuketto/cli
 
+## 0.15.11
+
+### Patch Changes
+
+- Updated dependencies [9d5d62c]
+  - @napuketto/kernel@0.20.3
+  - @napuketto/adapter@0.27.9
+
 ## 0.15.10
 
 ### Patch Changes
