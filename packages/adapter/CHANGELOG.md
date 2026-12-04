@@ -1,5 +1,12 @@
 # @napuketto/adapter
 
+## 0.27.2
+
+### Patch Changes
+
+- Updated dependencies [a86b273]
+  - @napuketto/network@0.7.1
+
 ## 0.27.1
 
 ### Patch Changes
