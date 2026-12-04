@@ -1,5 +1,12 @@
 # @napuketto/adapter
 
+## 0.27.5
+
+### Patch Changes
+
+- Updated dependencies [7b6858a]
+  - @napuketto/kernel@0.20.1
+
 ## 0.27.4
 
 ### Patch Changes
