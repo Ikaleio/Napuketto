@@ -44,12 +44,19 @@
         "git-hooks": "hook",
         "releases": "tasks"
     },
+    "files.exclude": {
+        "**/.fallow": true,
+        "**/.napuketto": true,
+        "**/node_modules": true,
+        "**/dist": true,
+    },
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.expand": false,
     "explorer.fileNesting.patterns": {
         ".gitignore": ".gitattributes, .gitmodules",
-        "biome.json": ".editorconfig, .fallowrc.jsonc",
+        "biome.json": ".editorconfig, .fallowrc.jsonc, vitest.config.ts",
         "codecov.yml": "socket.yml",
+        "README.md": "CHANGELOG.md",
         "package.json": "pnpm-lock.yaml, pnpm-workspace.yaml",
     }
 }
