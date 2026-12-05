@@ -34,7 +34,7 @@
 
 | 框架 | 适配器 |
 | :--- | :--- |
-| **Koishi** | [Adapter-Koishi](https://github.com/NapukettoDev/Adapter-Koishi) · [npm](https://www.npmjs.com/package/koishi-plugin-adapter-napuketto) |
+| **Koishi** | [Adapter-Koishi](https://github.com/NapukettoDev/Adapter-Koishi) |
 
 ## 快速开始
 
@@ -83,7 +83,7 @@ pnpm exec napuketto doctor
 
 ## 文档
 
-完整文档路由见 [docs/README.md](./docs/README.md)：
+完整文档路由见 [文档索引](./docs/README.md)：
 
 - **架构与设计**：[架构总览](./docs/architecture/overview.md) · [运行链路](./docs/architecture/runtime.md) · [架构决策（ADR）](./docs/architecture/decisions.md)
 - **配置与运维**：[配置指南](./docs/guides/configuration.md) · [环境变量与路径](./docs/guides/environment.md) · [运维手册](./docs/guides/operations.md) · [Docker 部署](./docs/guides/docker.md)
