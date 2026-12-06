@@ -21,7 +21,6 @@
         "minTokens": 50,
         "ignore": [
             "**/tests/**",
-            "**/__tests__/**",
             "**/*.test.*"
         ]
     },
@@ -29,7 +28,6 @@
     "health": {
         "ignore": [
             "**/tests/**",
-            "**/__tests__/**",
             "**/*.test.*",
             "**/*.test-d.*",
             "**/*.d.ts",
@@ -49,8 +47,7 @@
     ],
     // 动态解析 / 运行时读取 package.json 的依赖
     "ignoreDependencies": [
-        "@napuketto/network", // apps/cli/src/runtime/process/boot.ts 通过 import.meta.resolve 动态加载
-        "@napuketto/cli" // create-napuketto/scaffold.ts 读取自身依赖范围
+        "@napuketto/network" // apps/cli/src/runtime/process/boot.ts 通过 import.meta.resolve 动态加载
     ],
     // 本文件已使用的导出不再报未使用（省掉 isOB11MessageSegment / isRawMessage 手写豁免）
     "ignoreExportsUsedInFile": true,
@@ -107,19 +104,17 @@
         "packages/kernel/src/types/index.ts",
         "packages/kernel/src/native/index.ts",
         "packages/kernel/src/apis/**",
-        "packages/kernel/src/native/bridge/*-bridge.ts",
         // 测试支撑由根 vitest 执行，不参与死代码治理
         "**/tests/**"
     ],
     // 架构分层边界（对齐 AGENTS.md 单向依赖约束 + adapter 四协议隔离）
     "boundaries": {
         "zones": [
-            // 测试文件放在最前，避免跨层单测（如 framework/__tests__/auth.test.ts）触发误报
+            // 测试文件放在最前，避免跨层单测触发误报
             {
                 "name": "tests",
                 "patterns": [
                     "**/tests/**",
-                    "**/__tests__/**",
                     "**/*.test.*",
                     "**/*.test-d.*"
                 ]
@@ -157,13 +152,6 @@
                 ],
                 "publicFiles": [
                     "packages/kernel/src/index.ts"
-                ]
-            },
-            // 首个匹配的 zone 生效。未归层的源码需落在已定义层级后才能跨 zone 引用。
-            {
-                "name": "kernel-unclassified",
-                "patterns": [
-                    "packages/kernel/src/**"
                 ]
             },
             // 底层三包互不依赖
@@ -303,10 +291,6 @@
                     "kernel-l2",
                     "kernel-l3"
                 ]
-            },
-            {
-                "from": "kernel-unclassified",
-                "allow": []
             },
             // media、network 与 loader 禁止引用其他内部 zone。
             {

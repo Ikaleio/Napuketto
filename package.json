@@ -61,8 +61,6 @@
         "@napuketto/adapter": "workspace:*",
         "@napuketto/cli": "workspace:*",
         "@napuketto/kernel": "workspace:*",
-        "@napuketto/loader": "workspace:*",
-        "@napuketto/media": "workspace:*",
         "@napuketto/network": "workspace:*",
         "@types/node": "catalog:",
         "@types/ws": "catalog:",
