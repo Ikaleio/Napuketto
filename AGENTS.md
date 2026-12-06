@@ -9,7 +9,7 @@
 
 ## 项目概览
 
-Napuketto：基于 QQ NT 原生模块（`wrapper.node`）的自托管机器人框架，提供 Milky、OneBot 11、Satori 与 KuroBot 协议支持（OB12 已弃）。 技术栈：pnpm monorepo + TypeScript (ESM) + tsdown + Biome + Fallow，MIT 协议，包名前缀 `@napuketto/*`。
+Napuketto：基于原生模块（`wrapper.node`）的自托管机器人框架，提供 Milky、OneBot 11、Satori 与 KuroBot 协议支持。 技术栈：pnpm monorepo + TypeScript (ESM) + tsdown + Biome + Fallow，MIT 协议，包名前缀 `@napuketto/*`。
 
 ## 硬性约束（违反 = 错误）
 
@@ -39,7 +39,7 @@ Napuketto：基于 QQ NT 原生模块（`wrapper.node`）的自托管机器人�
 
 ## 开发工作流（省上下文模式）
 
-1. **设计先行**：写代码前先更新对应包 `docs/`。**文档红线**：严禁向设计文档追加带日期的进度记录或超过 15 行的 JSON 样本（实测数据写入 `docs/evidence/`）。
+1. **设计先行**：写代码前先更新对应包 `docs/`。**文档红线**：严禁向设计文档追加带日期的进度记录或超过 15 行的 JSON 样本（实测数据写入 `docs/evidence/`）。注意，查看根的README.md由人类维护，禁止私自修改
 2. **精准门禁命令**（严禁日常无脑跑全量 `pnpm test` 或 `test:coverage` / `test:health`；死代码与健康度仅按需手动审计，不作日常阻断）：
 
    ```
