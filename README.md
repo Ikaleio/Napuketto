@@ -7,7 +7,6 @@
 </h1>
 <p>
   <a href="https://github.com/NapukettoDev/Napuketto/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NapukettoDev/Napuketto/ci.yml?style=flat-square&label=CI" alt="CI"></a>&emsp;
-  <a href="https://www.npmjs.com/package/create-napuketto"><img src="https://img.shields.io/npm/v/create-napuketto?style=flat-square&label=npm&color=cb3837" alt="npm"></a>&emsp;
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License"></a>
 </p>
 </div>
