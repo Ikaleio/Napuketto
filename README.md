@@ -37,8 +37,8 @@
 
 ## 快速开始
 
-- **运行环境**：Node.js 24.11.0+（Windows 10/11 x64 或 Linux `amd64`），无需安装 QQ 客户端。
-- **Linux 依赖**：需 `libgnutls30`（Ubuntu 24.04 为 `libgnutls30t64`）与 X11 客户端库，见[运维手册](./docs/guides/operations.md#linux-原生宿主)。
+- **运行环境**：Node.js 24.11.0+（Windows 10/11 x64 或 Linux `amd64`）
+- **Linux 依赖**：需 `libgnutls30`（Ubuntu 24.04 为 `libgnutls30t64`）与 X11 客户端库，见[运维手册](./docs/guides/operations.md#linux-原生宿主)
 
 ### 创建并启动
 
