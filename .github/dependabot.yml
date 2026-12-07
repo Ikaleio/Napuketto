@@ -3,9 +3,9 @@
 # 之前仓库没有任何 dependabot.yml：GitHub 上的 Dependabot security updates 由
 # 仓库/组织设置托管，只在命中高危公告时被动开 PR，不管理常规补丁漂移，也不可
 # 审计。这份配置把「常规更新」纳入 Git：
-#   - npm（pnpm workspace）：每周一次，patch/minor 按生产/开发分组，避免一次
-#     十几条 PR；major 单独开，便于人工 review 破坏性变更。
-#   - github-actions：每周更新固定的 commit SHA 及同行的版本注释。
+#   - npm（pnpm workspace）：每周一次，patch/minor 合并为单一分组，避免一次多条 PR；
+#     major 单独开，便于人工 review 破坏性变更。
+#   - github-actions：每月一次，更新固定的 commit SHA 及同行的版本注释。
 #
 # @napuketto/* 是 workspace 内部包，版本由 changesets 联动，Dependabot 不应该碰。
 # 升级后仍需人工跑 `pnpm install && pnpm check && pnpm test`（本文件不自动改代码）。
@@ -20,13 +20,9 @@ updates:
           timezone: Asia/Shanghai
       open-pull-requests-limit: 5
       groups:
-          production-dependencies:
-              dependency-type: production
-              update-types:
-                  - patch
-                  - minor
-          development-dependencies:
-              dependency-type: development
+          dependencies:
+              patterns:
+                  - "*"
               update-types:
                   - patch
                   - minor
@@ -37,8 +33,7 @@ updates:
     - package-ecosystem: github-actions
       directory: "/"
       schedule:
-          interval: weekly
-          day: monday
+          interval: monthly
           time: "09:00"
           timezone: Asia/Shanghai
       groups:
