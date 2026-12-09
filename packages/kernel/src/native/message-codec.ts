@@ -4,7 +4,7 @@
  * kernel 只做一次 NT ↔ canonical 转换，各协议只写薄映射 canonical ↔ 协议格式。
  */
 import { existsSync } from "node:fs";
-import { errorMessage, isRecord, kernelError } from "../infra/index.js";
+import { errorMessage, kernelError } from "../infra/index.js";
 // 运行时枚举走叶子模块/子域 barrel（不经 types/index.js）：types/index 反向
 // re-export 本文件的转换函数，值依赖须避免 codec ↔ types/index 环。
 import { VIDEO_THUMB_KEY } from "../types/entities.js";
@@ -22,6 +22,10 @@ import type {
     VideoElement,
 } from "../types/index.js";
 import { ElementType } from "../types/services/index.js";
+import { parseForwardArk, readForwardCard } from "./forward-card.js";
+
+/** NTMsgType.KMSGTYPEMULTIMSGFORWARD（记录类型，不是 ElementType.MULTI_FORWARD）。 */
+const MULTI_MSG_FORWARD_TYPE = 8;
 
 /** 文本 at 类型（QQ wrapper 契约，自研描述）。 */
 const AtType = { ALL: 1, ONE: 2, ME: 4 } as const;
@@ -326,63 +330,17 @@ function replyToCanonical(
     };
 }
 
-/** 判断 ARK 卡片 JSON 是否为合并转发（com.tencent.multimsg）并提取非空 resid。 */
-function parseMultimsgArk(bytes: string): { isMultimsg: boolean; resId?: string } {
-    if (!bytes.includes("com.tencent.multimsg")) {
-        return { isMultimsg: false };
-    }
-    try {
-        const parsed: unknown = JSON.parse(bytes);
-        if (!isRecord(parsed) || parsed["app"] !== "com.tencent.multimsg") {
-            return { isMultimsg: false };
-        }
-        const meta = parsed["meta"];
-        const detail = isRecord(meta) ? meta["detail"] : undefined;
-        const resid = isRecord(detail) ? detail["resid"] : undefined;
-        if (typeof resid === "string" && resid.trim() !== "") {
-            return { isMultimsg: true, resId: resid.trim() };
-        }
-        return { isMultimsg: true };
-    } catch {
-        return { isMultimsg: false };
-    }
-}
-
-/**
- * ARK 元素 → canonical json（小程序/分享卡片）或 canonical forward（com.tencent.multimsg）。
- *
- * QQNT 9.9.37-54395 的合并转发消息只含 ARK 元素（multiForwardMsgElement 为 null），
- * resid 落在 `meta.detail.resid`；含非空 resid 时升级为 canonical forward。
- */
-function arkToCanonical(
-    ark: { bytesData: string } | null | undefined,
-    el: RawElement,
-): CanonicalElement {
-    const bytes = ark?.bytesData;
-    if (bytes == null || bytes === "") {
-        return { type: "unknown", raw: el };
-    }
-    const multimsg = parseMultimsgArk(bytes);
-    if (multimsg.resId !== undefined) {
-        return { type: "forward", messageIds: [multimsg.resId] };
-    }
-    return { type: "json", raw: bytes };
-}
-
-/** MULTI_FORWARD 元素 → canonical forward（携带非空 resId）。 */
-function multiForwardToCanonical(
-    fwd: { resId: string; fileName: string; xmlContent: string } | null | undefined,
-    el: RawElement,
-): CanonicalElement {
-    const resId = emptyToUndefined(fwd?.resId)?.trim();
-    if (resId === undefined || resId === "") {
-        return { type: "unknown", raw: el };
-    }
-    return { type: "forward", messageIds: [resId] };
-}
-
 /** 单个 NT 元素 → canonical（接收方向，宽容：无法表达回 unknown，不抛错）。 */
-function toCanonicalElement(el: RawElement, records?: RawMessage[] | null): CanonicalElement {
+function toCanonicalElement(
+    el: RawElement,
+    records: RawMessage[] | null | undefined,
+    inlineId: string | undefined,
+): CanonicalElement {
+    const card = readForwardCard(el);
+    if (card !== undefined) {
+        const id = card.resId ?? inlineId;
+        if (id !== undefined) return { type: "forward", messageIds: [id] };
+    }
     switch (el.elementType) {
         case ElementType.TEXT:
             return textToCanonical(el.textElement);
@@ -398,31 +356,46 @@ function toCanonicalElement(el: RawElement, records?: RawMessage[] | null): Cano
             return fileToCanonical(el.fileElement);
         case ElementType.REPLY:
             return replyToCanonical(el.replyElement, records);
-        case ElementType.ARK:
-            return arkToCanonical(el.arkElement, el);
-        case ElementType.MULTI_FORWARD:
-            return multiForwardToCanonical(el.multiForwardMsgElement, el);
+        case ElementType.ARK: {
+            const bytes = emptyToUndefined(el.arkElement?.bytesData);
+            return bytes === undefined
+                ? { type: "unknown", raw: el }
+                : { type: "json", raw: bytes };
+        }
         default:
             return { type: "unknown", raw: el };
     }
 }
 
-/** NT RawMessage → canonical 元素（与 toSendElements 对称，接收方向）。 */
-export function toCanonicalElements(msg: RawMessage): CanonicalElement[] {
-    const elements = msg.elements.map((el) => toCanonicalElement(el, msg.records));
-    const hasForward = elements.some((el) => el.type === "forward");
-    if (!hasForward) {
+/** NT RawMessage → canonical 元素；仅在已加载转发上下文时用内层 msgId 表示无 resId 的卡片。 */
+export function toCanonicalElements(msg: RawMessage, inForward = false): CanonicalElement[] {
+    const inlineId = inForward ? emptyToUndefined(msg.msgId) : undefined;
+    const elements = msg.elements.map((el) => toCanonicalElement(el, msg.records, inlineId));
+    const firstForward = elements.find((el) => el.type === "forward");
+    if (firstForward === undefined) {
+        if (
+            inlineId !== undefined &&
+            msg.msgType === MULTI_MSG_FORWARD_TYPE &&
+            !elements.some((el) => el.type !== "unknown")
+        ) {
+            elements.push({ type: "forward", messageIds: [inlineId] });
+        }
         return elements;
     }
-    // 若同时存在 forward 与冗余的 com.tencent.multimsg 卡片（空 resid），抑制冗余 json 段。
-    return elements.filter(
-        (el) =>
-            !(
-                el.type === "json" &&
-                typeof el.raw === "string" &&
-                parseMultimsgArk(el.raw).isMultimsg
-            ),
-    );
+    // getMultiMsg 以消息为单位。原生元素和 ARK 同时存在时，保留第一张卡片的位置及真实 resId。
+    if (inlineId !== undefined && firstForward.messageIds[0] === inlineId) {
+        for (const el of elements) {
+            const resId = el.type === "forward" ? el.messageIds[0] : undefined;
+            if (resId !== undefined && resId !== inlineId) {
+                firstForward.messageIds[0] = resId;
+                break;
+            }
+        }
+    }
+    return elements.filter((el) => {
+        if (el.type === "forward" && inlineId !== undefined) return el === firstForward;
+        return el.type !== "json" || parseForwardArk(el.raw) === undefined;
+    });
 }
 
 /**

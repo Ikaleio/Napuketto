@@ -10,6 +10,7 @@ import {
     type NodeIKernelRichMediaService,
     type NodeIQQNTWrapperSession,
     type Peer,
+    type RawElement,
     type RawMessage,
     RichMediaApi,
 } from "@napuketto/kernel";
@@ -130,7 +131,43 @@ describe("OB11 合并转发 resId 映射与 get_forward_msg 联动", () => {
     });
 });
 
-it("一次展开内层转发，保留真实身份与昵称，并按上报的 file 导出内层图片", async () => {
+const nativeEmbeddedCard: RawElement = {
+    elementType: 0,
+    multiForwardMsgElement: { resId: "", fileName: "InnerItems", xmlContent: "" },
+};
+
+it.each([
+    {
+        label: "原生子元素无 resId，且 elementType 不是 MULTI_FORWARD",
+        msgType: 11,
+        elements: [nativeEmbeddedCard],
+        wireId: "inner",
+    },
+    {
+        label: "只带 MULTI_FORWARD 类型",
+        msgType: 11,
+        elements: [{ elementType: ElementType.MULTI_FORWARD }],
+        wireId: "inner",
+    },
+    {
+        label: "ARK 内层卡片缺少 resId",
+        msgType: 11,
+        elements: makeForwardMsg("inner", "").elements,
+        wireId: "inner",
+    },
+    {
+        label: "原生与 ARK 同时存在，优先使用真正的 resId",
+        msgType: 11,
+        elements: [nativeEmbeddedCard, ...makeForwardMsg("inner", "inner-res").elements],
+        wireId: "inner-res",
+    },
+    {
+        label: "仅记录 msgType 标识为合并转发，未返回元素",
+        msgType: 8,
+        elements: [],
+        wireId: "inner",
+    },
+])("一次展开内层转发并导出图片：$label", async ({ elements, msgType, wireId }) => {
     const dir = await mkdtemp(join(tmpdir(), "ob11-forward-"));
     try {
         const fileName = "DEADBEEFDEADBEEFDEADBEEFDEADBEEF.png";
@@ -143,10 +180,13 @@ it("一次展开内层转发，保留真实身份与昵称，并按上报的 fil
             senderUin: "1094950020",
             senderUid: "u_author",
             sendNickName: "Inner Author",
+            msgType,
+            elements,
         };
         const image: RawMessage = {
             ...inner,
             msgId: "image",
+            msgType: 2,
             senderUin: "1094950020",
             senderUid: "",
             sendNickName: "Display Name Only",
@@ -245,7 +285,7 @@ it("一次展开内层转发，保留真实身份与昵称，并按上报的 fil
                             {
                                 type: "forward",
                                 data: {
-                                    id: "inner-res",
+                                    id: wireId,
                                     content: [
                                         {
                                             user_id: 1094950020,

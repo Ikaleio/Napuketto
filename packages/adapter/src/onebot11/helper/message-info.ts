@@ -36,7 +36,7 @@ export function toOb11MessageInfo(
     ctx: ReceiveTranslateContext = {},
     forward?: ForwardMediaContext,
 ): OB11MessageInfo {
-    const elements = applyReceiveContext(toCanonicalElements(msg), ctx);
+    const elements = applyReceiveContext(toCanonicalElements(msg, forward !== undefined), ctx);
     let userId = Number(msg.senderUin);
     if (forward !== undefined) {
         if (forwardSenderNeedsLookup(msg)) {

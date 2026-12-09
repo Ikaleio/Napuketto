@@ -166,7 +166,7 @@ describe("toCanonicalElements", () => {
         };
         expect(
             toCanonicalElements(makeMsg([{ elementType: ElementType.PIC, picElement }])),
-        ).toEqual([{ type: "image", path: realPicPath }]);
+        ).toEqual([{ type: "image", path: realPicPath, fileKey: "A.png" }]);
         // 空串字段同样视为缺失（Linux 原生对象给 "" 而非省略）；缺失路径不暴露
         expect(
             toCanonicalElements(

@@ -2,8 +2,9 @@
  * 转发消息：合并转发（multiForwardMsgWithComment / buildMultiForwardMsg / getMultiMsg）
  * 与单条转发（forwardMsg）。
  */
-import { isRecord, kernelError } from "../../infra/index.js";
+import { kernelError } from "../../infra/index.js";
 import type { MsgEventChannel } from "../../native/bridge/index.js";
+import { readForwardCard } from "../../native/forward-card.js";
 import type { NodeIKernelMsgService, Peer, RawMessage } from "../../types/index.js";
 import { unwrapResult } from "../result.js";
 import { fetchMessages, fetchMsgsByMsgId } from "./queries.js";
@@ -15,26 +16,8 @@ const SEND_STATUS_SUCCESS = 2;
 /** 从单条 RawMessage 提取合并转发 resId（兼容 MULTI_FORWARD 元素与 ARK com.tencent.multimsg）。 */
 export function extractForwardResId(msg: RawMessage): string | null {
     for (const el of msg.elements) {
-        const direct = el.multiForwardMsgElement?.resId;
-        if (typeof direct === "string" && direct.trim() !== "") {
-            return direct.trim();
-        }
-        const bytes = el.arkElement?.bytesData;
-        if (typeof bytes === "string" && bytes.includes("com.tencent.multimsg")) {
-            try {
-                const parsed: unknown = JSON.parse(bytes);
-                if (isRecord(parsed) && parsed["app"] === "com.tencent.multimsg") {
-                    const meta = parsed["meta"];
-                    const detail = isRecord(meta) ? meta["detail"] : undefined;
-                    const resid = isRecord(detail) ? detail["resid"] : undefined;
-                    if (typeof resid === "string" && resid.trim() !== "") {
-                        return resid.trim();
-                    }
-                }
-            } catch {
-                // 非合法 JSON，忽略
-            }
-        }
+        const resId = readForwardCard(el)?.resId;
+        if (resId !== undefined) return resId;
     }
     return null;
 }
