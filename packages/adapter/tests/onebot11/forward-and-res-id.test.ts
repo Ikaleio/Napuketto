@@ -203,6 +203,7 @@ it("一次展开内层转发，保留真实身份与昵称，并按上报的 fil
             downloadRichMediaInVisit: async (request) => {
                 if (
                     request.msgId !== image.msgId ||
+                    request.elemId !== "image-element" ||
                     request.elem.elementId !== "image-element" ||
                     request.peerUid !== placeholder.peerUid
                 ) {

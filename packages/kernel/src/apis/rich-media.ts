@@ -111,13 +111,14 @@ export class RichMediaApi {
     /** 从浏览态元素下载原图，完成回调返回本地文件路径。 */
     async downloadForwardImage(msg: RawMessage, elem: RawElement): Promise<string> {
         const download = this.service.downloadRichMediaInVisit;
-        if (download === undefined || !elem.elementId) {
+        const elemId = elem.elementId;
+        if (download === undefined || !elemId) {
             throw kernelError("原生服务不能下载该转发图片", "NOT_FOUND");
         }
         return this.withFileEvents(async () => {
             const event = Promise.withResolvers<RichMediaDownloadUpdate>();
             const off = this.events.on("Msg/onRichMediaDownloadComplete", (update) => {
-                if (update.msgId === msg.msgId && update.msgElementId === elem.elementId) {
+                if (update.msgId === msg.msgId && update.msgElementId === elemId) {
                     event.resolve(update);
                 }
             });
@@ -129,6 +130,7 @@ export class RichMediaApi {
                             downloadType: RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN,
                             thumbSize: 0,
                             msgId: msg.msgId,
+                            elemId,
                             msgRandom: msg.msgRandom ?? "0",
                             msgSeq: msg.msgSeq,
                             msgTime: msg.msgTime,

@@ -82,7 +82,9 @@ async function locateMedia(
     );
     const element = elements?.find((item) => {
         if (match === undefined || file === undefined) return true;
-        if (match.elementId !== undefined) return item.elementId === match.elementId;
+        if (forward === undefined && match.elementId !== undefined) {
+            return item.elementId === match.elementId;
+        }
         return mediaKeys(kind, item).includes(mediaKey(file));
     });
     if (element === undefined) throw kernelError("消息中未找到对应媒体", "NOT_FOUND");

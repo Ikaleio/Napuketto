@@ -110,6 +110,7 @@ export interface NodeIKernelRichMediaService {
         downloadType: number;
         thumbSize: number;
         msgId: string;
+        elemId: string;
         msgRandom: string;
         msgSeq: string;
         msgTime: string;
