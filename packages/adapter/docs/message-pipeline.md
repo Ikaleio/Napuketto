@@ -15,6 +15,7 @@ OB11 接收方向优先使用原生数字 UIN 或 UID 反查结果。无法还�
 | Milky | `canonicalToIncomingSegments` | `outgoingSegmentsToCanonical` |
 
 - **OB11**：无法表达的 canonical 元素静默跳过；未知 segment 按 `xml` 兜底；未知 CQ 类型保留原文为 `text` 段（往返不丢数据），CQ 转义/解析为纯函数（`helper/codec/`）。发送 `at` 时纯数字 `qq` 批量 uin→uid，`u_...` NT UID 直通；群聊缺 `name` 按成员缓存补显示名（fail-soft）。
+- **图片子类型（收藏表情）**：OB11 收向仅在 canonical `subType` 非 0 时输出 `image.data.sub_type`（数值）与 `summary`，普通图片形状不变；发向 `sub_type` 接受非负整数或数字串（CQ 码同名参数，非法值按普通图），非 0 时连同非空 `summary` 写入 canonical。Milky `sub_type: "sticker"` ↔ `subType: 1`；收向 `summary` 取原生值，发向仅 sticker 携带非空 `summary`。
 - **Satori**：`parseElements` / `renderElements` 解析渲染 XML（限制最多 64 层标签、2048 节点、每标签 128 属性、全文 4096 属性）；媒体元素在 `helper/element/media-convert.ts` 本地化与转码（`audio` 走 `ensureSilk`，`video` 非 mp4 走 `transcodeVideo` 并在 `finally` 清理独占临时目录）。
 - **KuroBridge**：仅保留 `text` 原文、`at`、`@全体`、`image`/`face`/`reply` 占位，其余跳过，结果空白不发。
 - **Milky**：收向 12 种（未知跳过），发向 10 种；`forward` 顶层段由组装链分流，混发或嵌套显式拒绝；`json` → `light_app`，`xml` → `xml`。
@@ -36,4 +37,5 @@ OB11 接收方向优先使用原生数字 UIN 或 UID 反查结果。无法还�
 - **`uid-uin.ts`**：`toUin`/`toUinString`/`numericUin`、带 `self.uin ↔ self.uid` 快捷路径的批量转换 `resolveUinToUidBatch`/`resolveUidToUinBatch`、`collectGroupNotifyUids`，以及 `resolveUidToUinWithFallback`（批量 `uidToUin` 后对未命中前 `MAX_PROFILE_LOOKUPS` 条调资料兜底，OB11/Milky 共用）。
 - **`group-member.ts`**：`resolveGroupMemberByUin`（自身快捷路径 → `uinToUid` 查缓存/API → 回退成员列表精确匹配，OB11/Milky/Satori 共用）。
 - **`raw-message.ts` / `text.ts` / `gray-tip.ts`**：数组规范化与 `toUnixSeconds`（Windows 毫秒 / Linux 秒归一）、`subscribeRawMessages`（支持 `includeRevokeUpdates` 订阅 `Msg/onMsgInfoListUpdate` 中含 `revokeElement` 的撤回更新并按会话+`msgId`/`msgSeq` 有界去重，过滤普通 `sendStatus` 更新）、NT 原生字段空串与省略择一取值、`hasGrayTip`/`findRevokeElement`/`parseJsonGrayTipNudge`（`busiId="1061"` 戳一戳结构解析与 UID 收集）。
+- **`group-admin-notify.ts`**：群系统通知 type 8 / 12 / 13 → 管理员变更（user1 = 成员，user2 = 操作者，seq 按微秒时间戳解读），`GroupAdminNotifyGate` 按 `群号:seq:type` 进程内去重并截断启动前通知（seq 非时间戳时只去重），首次见到的任免通知打 info 校准日志；OB11 `group_admin` 另由 `GroupAdminEcho` 与灰条 BLOCK / UNBLOCK 跨源去重（60 秒同方向窗口）。
 - **`startup-cutoff.ts` / `buddy-req.ts`**：`STARTUP_GRACE_SEC`（5s）与 `startupBaselineSec`（四协议共用拦截重连历史消息）；`processInboundBuddyReqs` 与 `BuddyReqDedup`（好友申请过滤去重）。

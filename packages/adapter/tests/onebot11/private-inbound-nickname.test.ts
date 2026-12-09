@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdapterLoggerLike } from "../../src/internal/infra/log.js";
 import { OneBotApi } from "../../src/onebot11/api/onebot-api.js";
 import { Ob11Enrichment } from "../../src/onebot11/enrichment.js";
+import { GroupAdminEcho } from "../../src/onebot11/helper/group-admin.js";
 import { ob11ConfigSchema } from "../../src/onebot11/helper/index.js";
 import { toOb11MessageEvent } from "../../src/onebot11/helper/message-event.js";
 import { Ob11InboundMessage } from "../../src/onebot11/inbound/message.js";
@@ -119,6 +120,7 @@ function createInboundHarness(
         ...(options?.logger !== undefined ? { logger: options.logger } : {}),
         msgChannel: stub<MsgEventChannel>({}),
         enrich,
+        adminEcho: new GroupAdminEcho(),
     });
     if (options?.reportSelfMessage) {
         inbound.applyConfig(ob11ConfigSchema.parse({ reportSelfMessage: true }));

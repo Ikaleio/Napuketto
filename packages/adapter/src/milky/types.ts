@@ -506,6 +506,14 @@ export interface GroupInvitationData {
     source_group_id: number | null;
 }
 
+/** group_admin_change 事件载荷。 */
+export interface GroupAdminChangeData {
+    group_id: number;
+    user_id: number;
+    operator_id: number;
+    is_set: boolean;
+}
+
 /** group_member_increase 事件载荷。 */
 export interface GroupMemberIncreaseData {
     group_id: number;

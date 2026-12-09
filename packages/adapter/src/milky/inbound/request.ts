@@ -1,6 +1,6 @@
 /**
  * Milky inbound 请求域：群通知（入群请求 / 成员邀请 / 邀请自身，doubt 透传给
- * 翻译函数）与好友申请（防御收窄，未知形状 raw warn）。uid→uin 边界批量回填
+ * 翻译函数；管理员任免 → group_admin_change）与好友申请（防御收窄，未知形状 raw warn）。uid→uin 边界批量回填
  * （enrichment，fail-soft），翻译函数纯函数。
  *
  * 好友申请额外过两道闸（issue #122，与 OB11 同源）：启动前历史积压 / 已读 /
@@ -8,14 +8,16 @@
  */
 import type { GroupNotify } from "@napuketto/kernel";
 import { BuddyReqDedup, processInboundBuddyReqs } from "../../internal/domain/buddy-req.js";
+import { GroupAdminNotifyGate } from "../../internal/domain/group-admin-notify.js";
 import { startupBaselineSec } from "../../internal/domain/startup-cutoff.js";
-import type { RequestTranslateContext } from "../../internal/domain/uid-uin.js";
+import { MS_TO_SEC, type RequestTranslateContext } from "../../internal/domain/uid-uin.js";
 import { logEventFailure, sliceRaw } from "../../internal/infra/log.js";
 import type { MilkyInboundBase } from "../api.js";
 import type { MilkyEnrichment } from "../enrichment.js";
 import {
     collectNotifyUids,
     toFriendRequestEvent,
+    toGroupAdminChangeEvent,
     toGroupRequestEvent,
 } from "../helper/event/request.js";
 
@@ -29,21 +31,33 @@ export class MilkyInboundRequest {
     private readonly dedup = new BuddyReqDedup();
     /** 历史积压基准（订阅时刷新：重连后以此刻为界）。 */
     private baselineSec = startupBaselineSec();
+    /** 管理员任免通知的去重与启动截断（实例级，跨 reloadTransports 保留）。 */
+    private readonly adminGate: GroupAdminNotifyGate;
 
     constructor(deps: MilkyInboundRequestDeps) {
         this.deps = deps;
+        this.adminGate = new GroupAdminNotifyGate(this.baselineSec, deps.logger);
     }
 
     /** 刷新启动基准（pipeline subscribe 时调用）。 */
     markStartup(): void {
         this.baselineSec = startupBaselineSec();
+        this.adminGate.markStartup(this.baselineSec);
     }
 
-    /** 群通知通道：入群请求 / 成员邀请 / 邀请自身（uid→uin 批量后翻译）。 */
+    /** 群通知通道：入群请求 / 成员邀请 / 邀请自身 / 管理员任免（uid→uin 批量后翻译）。 */
     async groupNotifies(doubt: boolean, notifies: GroupNotify[]): Promise<void> {
+        const adminChanges = this.adminGate.admit(notifies, doubt);
         const ctx = await this.requestCtx(collectNotifyUids(notifies));
         for (const notify of notifies) {
             const event = toGroupRequestEvent(notify, doubt, ctx);
+            if (event !== null) {
+                this.deps.broadcast(event);
+            }
+        }
+        const nowSec = Math.floor(Date.now() / MS_TO_SEC);
+        for (const change of adminChanges) {
+            const event = toGroupAdminChangeEvent(change, ctx, nowSec);
             if (event !== null) {
                 this.deps.broadcast(event);
             }

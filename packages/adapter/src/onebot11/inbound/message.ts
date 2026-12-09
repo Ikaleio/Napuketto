@@ -9,6 +9,7 @@ import { ChatType, errorMessage } from "@napuketto/kernel";
 import { logEventFailure } from "../../internal/infra/log.js";
 import type { Ob11EventPipelineDeps } from "../api/onebot-api.js";
 import type { Ob11Enrichment } from "../enrichment.js";
+import type { GroupAdminEcho } from "../helper/group-admin.js";
 import type { OB11Config } from "../helper/index.js";
 import { toOb11MessageEvent } from "../helper/message-event.js";
 import { messageSequence } from "../helper/message-seq.js";
@@ -22,7 +23,10 @@ import {
 } from "../helper/notice.js";
 
 /** 消息域处理装配参数 = 管道依赖全集 + enrich（管道共享实例；按需取用字段）。 */
-export type Ob11InboundMessageDeps = Ob11EventPipelineDeps & { enrich: Ob11Enrichment };
+export type Ob11InboundMessageDeps = Ob11EventPipelineDeps & {
+    enrich: Ob11Enrichment;
+    adminEcho: GroupAdminEcho;
+};
 
 /** 跨接收/发送回调的有界去重。 */
 function isDuplicate(seen: Set<string>, msgId: string): boolean {
@@ -145,6 +149,12 @@ export class Ob11InboundMessage {
                 return;
             }
         } else if (pokeOnly) {
+            return;
+        } else if (
+            notice.post_type === "notice" &&
+            notice.notice_type === "group_admin" &&
+            !this.deps.adminEcho.claim(notice)
+        ) {
             return;
         }
         this.deps.broadcast(notice);

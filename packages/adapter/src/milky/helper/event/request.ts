@@ -4,7 +4,8 @@
  * 事件源（kernel 事件通道，与 OB11 helper/request.ts 同源）：
  *  - Buddy/onBuddyReqChange → friend_request
  *  - Group/onGroupNotifiesUpdated → group_join_request / group_invited_join_request /
- *    group_invitation（type 1=邀请自身 / 5=成员邀请他人 / 7=入群申请，仅未处理状态）
+ *    group_invitation（type 1=邀请自身 / 5=成员邀请他人 / 7=入群申请，仅未处理状态）；
+ *    group_admin_change（type 8 / 12 / 13，去重与启动截断见 internal/domain/group-admin-notify.ts）
  *
  * 纯函数：uid→uin 由调用方批量转换后传入。
  * onBuddyReqChange 回调参数形状未经真实事件校准——narrowBuddyReqs 防御性收窄
@@ -12,6 +13,7 @@
  */
 import type { BuddyReq, GroupNotify } from "@napuketto/kernel";
 import { GroupNotifyMsgStatus, GroupNotifyMsgType } from "@napuketto/kernel";
+import type { GroupAdminChange } from "../../../internal/domain/group-admin-notify.js";
 import { firstNonEmptyString, stringOrUndefined } from "../../../internal/domain/text.js";
 import {
     MS_TO_SEC,
@@ -20,6 +22,7 @@ import {
 } from "../../../internal/domain/uid-uin.js";
 import type {
     FriendRequestData,
+    GroupAdminChangeData,
     GroupInvitationData,
     GroupInvitedJoinRequestData,
     GroupJoinRequestData,
@@ -98,6 +101,32 @@ export function toGroupRequestEvent(
         default:
             return null;
     }
+}
+
+/**
+ * 管理员变更 → group_admin_change（成员 uin 不可解析时返回 null；操作者缺失为 0）。
+ * 时间取通知 seq（微秒时间戳），不可判定时取当前时刻。
+ */
+export function toGroupAdminChangeEvent(
+    change: GroupAdminChange,
+    ctx: RequestTranslateContext,
+    nowSec: number,
+): MilkyEvent<GroupAdminChangeData> | null {
+    const userId = toUin(change.memberUid, ctx);
+    if (userId <= 0) {
+        return null;
+    }
+    return {
+        time: change.timeSec === 0 ? nowSec : change.timeSec,
+        self_id: Number(ctx.selfUin),
+        event_type: "group_admin_change",
+        data: {
+            group_id: Number(change.groupCode),
+            user_id: userId,
+            operator_id: toUin(change.operatorUid, ctx),
+            is_set: change.isSet,
+        },
+    };
 }
 
 /**

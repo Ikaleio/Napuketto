@@ -12,6 +12,7 @@ import { startupBaselineSec } from "../internal/domain/startup-cutoff.js";
 import { logEventFailure } from "../internal/infra/log.js";
 import type { Ob11EventPipelineDeps } from "./api/onebot-api.js";
 import { Ob11Enrichment } from "./enrichment.js";
+import { GroupAdminEcho } from "./helper/group-admin.js";
 import type { OB11Config } from "./helper/index.js";
 import { Ob11InboundEssence } from "./inbound/essence.js";
 import { Ob11InboundFileNotice } from "./inbound/file-notice.js";
@@ -33,10 +34,12 @@ export class Ob11EventPipeline {
     constructor(deps: Ob11EventPipelineDeps) {
         this.deps = deps;
         const enrich = new Ob11Enrichment({ api: deps.api, logger: deps.logger });
+        // grayTip 与群系统通知都可能报同一次管理员任免，共用一个跨源去重
+        const adminEcho = new GroupAdminEcho();
         this.essence = new Ob11InboundEssence({ ...deps, enrich });
-        this.message = new Ob11InboundMessage({ ...deps, enrich });
+        this.message = new Ob11InboundMessage({ ...deps, enrich, adminEcho });
         this.sysMsg = new Ob11InboundSysMsg({ ...deps, enrich, essence: this.essence });
-        this.request = new Ob11InboundRequest({ ...deps, enrich });
+        this.request = new Ob11InboundRequest({ ...deps, enrich, adminEcho });
         this.fileNotice = new Ob11InboundFileNotice(deps);
     }
 

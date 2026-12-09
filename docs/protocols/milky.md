@@ -116,7 +116,7 @@ HTTP 语义与错误码：
 | group_invitation | 同上 | 已接 |
 | friend_nudge | grayTip aioOp | 需校准（display_* 无源） |
 | friend_file_upload | Msg 离线/在线文件回调 | 需校准（file_hash 取 md5） |
-| group_admin_change | 无源 | 未接（识别表未登记） |
+| group_admin_change | Group/onGroupNotifiesUpdated（type 8 / 12 / 13） | 已接；需校准（按通知 seq 去重，启动前旧通知不上报） |
 | group_essence_message_change | sysmsg 732:1 + 列表 diff | 已接；需校准 |
 | group_member_increase | grayTip | 已接 |
 | group_member_decrease | grayTip | 已接 |

@@ -120,6 +120,9 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 - **通知**：`group_upload`、`group_increase` / `group_decrease`、`group_admin`、
   `group_ban`、`group_card`、`group_recall` / `friend_recall`、`friend_add`、`notify`（poke）、
   `offline_file`、`group_essence`（列表 diff 为唯一发射路径）。
+- **管理员变更**：`group_admin` 来自群系统通知（type 8 = `set`，12 / 13 = `unset`，`user_id` 为角色变更的成员）
+  与群灰条（BLOCK / UNBLOCK）。群通知列表会整屏重推，同一通知只上报一次，早于启动的旧通知不上报；
+  两个来源对同群同成员同方向的上报在 60 秒内只发一次。
 - **戳一戳**：群聊带 `group_id`，`user_id` 是发起者；私聊不带 `group_id`，`user_id` 是会话对端，`sender_id` 是发起者。两者的 `target_id` 都是被戳者，包括机器人自己发出的戳一戳。
 - **请求**：群邀请/申请来自 `Group/onGroupNotifiesUpdated`；当前账号收到的私聊群邀请卡也会上报
   `request.group.invite`，与同一邀请的群通知去重。`set_group_add_request` 可用其 `flag` 同意或拒绝；
