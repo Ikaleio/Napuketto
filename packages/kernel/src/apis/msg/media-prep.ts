@@ -168,8 +168,8 @@ export class MediaPreparer {
     /**
      * canonical 元素 → 发送元素，富媒体（PIC/PTT/VIDEO/FILE）做 NapCat 式预处理。
      * ⚠️ 图片必须 elementType=2（PIC）+ 完整 picElement（md5HexStr/fileSize/fileName/sourcePath），
-     * 文件须经 getRichMediaFilePathForGuild 算目标路径 + util.copyFile 放置：缺任一环节
-     * sendMsg 返回 rich media transfer failed。PTT 只给 filePath 则 wrapper 内部抛
+     * PIC/PTT/VIDEO 须经 getRichMediaFilePathForGuild 算目标路径 + util.copyFile 放置：缺任一环节
+     * sendMsg 返回 rich media transfer failed（FILE 例外，见 prepareFileElement）。PTT 只给 filePath 则 wrapper 内部抛
      * "Cannot convert undefined or null to object"（缺字段转换失败）。
      */
     async prepareSendElements(elements: CanonicalElement[]): Promise<SendMessageElement[]> {
@@ -372,10 +372,8 @@ export class MediaPreparer {
     }
 
     /**
-     * FILE 元素预处理（upload_private/group_file 发送）：pic/ptt/video 同款 NapCat 式
-     * 链路——md5 → getRichMediaFilePathForGuild(FILE) → copyFile → 完整 fileElement。
-     * 链路模式已验证（三类媒体同构）；fileElement 字段值（fileSize 字符串形态、
-     * fileUuid 空串等）待探测校准。
+     * FILE 元素：sendMsg 直接引用源文件并带内容 md5，QQ 上传后发出文件消息（私聊实测）。
+     * 放进富媒体目录、不带 fileMd5 的元素会被服务端拒（170019002 / rich media transfer failed）。
      */
     private async prepareFileElement(
         el: Extract<CanonicalElement, { type: "file" }>,
@@ -383,16 +381,21 @@ export class MediaPreparer {
         const file = await statFile(el.path, "文件");
         const md5 = await hashFile(el.path, "文件");
         const rawName = el.name !== undefined && el.name !== "" ? el.name : basename(el.path);
-        const fileName = sanitizeMediaFileName(rawName, "file");
-        const relPath = await this.placeMediaFile(el.path, ElementType.FILE, md5, fileName);
         return {
             elementType: ElementType.FILE,
             elementId: "",
             fileElement: {
-                fileName,
-                filePath: relPath,
+                fileName: sanitizeMediaFileName(rawName, "file"),
+                filePath: el.path,
                 fileSize: String(file.size),
-                fileUuid: "",
+                fileMd5: md5,
+                picHeight: 0,
+                picWidth: 0,
+                picThumbPath: new Map(),
+                file10MMd5: "",
+                fileSha: "",
+                fileSha3: "",
+                subElementType: 0,
             },
         };
     }

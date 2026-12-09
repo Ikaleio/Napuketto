@@ -12,6 +12,8 @@ const SEND_STATUS = { FAILED: 0, SENDING: 1, SUCCESS: 2, SUCCESS_NO_SEQ: 3 } as 
 
 /** 发送确认超时（毫秒）。 */
 export const SEND_CONFIRM_TIMEOUT_MS = 15_000;
+/** 文件消息先上传完才回报 sendStatus=2，按大文件留足时间。 */
+export const FILE_SEND_CONFIRM_TIMEOUT_MS = 300_000;
 
 /**
  * msgId 时间戳生成器（单调递增）。
@@ -44,6 +46,7 @@ export function confirmSend(
     msgId: string,
     target: Peer,
     signal?: AbortSignal,
+    timeoutMs = SEND_CONFIRM_TIMEOUT_MS,
 ): Promise<RawMessage> {
     return new Promise((resolve, reject) => {
         signal?.throwIfAborted();
@@ -86,7 +89,7 @@ export function confirmSend(
                     "SEND_FAILED",
                 ),
             );
-        }, SEND_CONFIRM_TIMEOUT_MS);
+        }, timeoutMs);
         timer.unref?.();
         signal?.addEventListener("abort", cancel, { once: true });
     });

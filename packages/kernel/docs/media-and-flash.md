@@ -38,7 +38,11 @@
 
 群文件上传使用目标群的 `Peer`，并按群号与文件模型 ID 匹配传输回调。传输完成只能确认文件数据已传输，必须在目标群目录查到回执的文件 ID 才返回成功。指定子目录时，仅在根目录条目确认后执行移动，并回查子目录。
 
-私聊文件投递使用**闪传**（`FlashTransferApi`，`apis/flash-transfer.ts`）：
+私聊文件消息走 `MsgApi.sendMessage` 的 FILE 元素：`fileElement` 直接引用源文件路径并带内容 `fileMd5`（`fileSize` 字节数字符串、`picThumbPath` 空 `Map`），QQ 上传完成后才回报 `sendStatus=2`，确认超时按 5 分钟算。放进富媒体目录、不带 `fileMd5` 的旧元素被服务端拒（`170019002`）。
+
+收到的私聊离线文件元素不自动落盘：`RichMediaApi.downloadMessageFile` 调 `downloadRichMedia` 并以 `onRichMediaDownloadComplete`（`msgId` + `msgElementId`）为完成信号。
+
+`upload_private_file` 仍使用**闪传**（`FlashTransferApi`，`apis/flash-transfer.ts`）：
 
 - `uploadFileSet(paths, opts)` → `{fileSetId, shareLink, fileCount}`；完成判定靠事件计数（每个文件 `onFileDidFinishUpload` 按 `cliFileId` 去重 + 取到 `fileSetId`），默认 10 分钟超时抛 `TIMEOUT`，监听器在 `finally` 注销且卸载失败只吞掉。
 - `sendCard(peer, fileSetId)` 把卡片发到群 / 私聊；`sendFile(peer, paths, opts)` 一步完成。

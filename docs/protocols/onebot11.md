@@ -91,9 +91,11 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 
 `upload_group_file` 回查目标群目录后才返回群文件 ID。若传输完成但目录中未找到文件，动作返回失败。
 `upload_private_file` 发送 `qfile.qq.com` 闪传分享卡片，返回闪传文件集 ID。
-两个动作的 `file` 均接受本地路径与 `file://`。`upload_group_file` 还接受 `base64://`，解码前须提供
-`name`，解码后不得超过 64 MiB。`download_group_file` 接受 `group_id`、`file_id`、可选的 `folder_id`（默认根目录）
+两个动作的 `file` 均接受本地路径、`file://` 与 `base64://`；`base64://` 解码前须提供 `name`，解码后不得超过 64 MiB。
+私聊发送真正的文件消息用 `send_private_msg` 的 `file` 段（`data.file` 同其它媒体段，`data.name` 为显示名），
+上传完成才返回 `message_id` 与 `message_seq`。`download_group_file` 接受 `group_id`、`file_id`、可选的 `folder_id`（默认根目录）
 和 `max_size`（字节），返回 `file`（本地媒体导出路径）、`file_name`、`file_size`。
+`get_file` 接受文件消息的 `message_id` 和可选 `max_size`，返回同样三个字段；私聊离线文件收到时不落盘，首次调用由 QQ 下载。
 
 `_get_group_notice` 按发布时间倒序返回群公告，正文为解码后的纯文本。`_send_group_notice` 发送纯文本并返回
 `notice_id`；`_del_group_notice` 按该 ID 删除。两者均需要群内相应权限。
@@ -116,6 +118,7 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 - **消息身份**：消息事件（包括启用上报的自身消息）、普通发送结果、`get_msg` 与历史记录携带 QQ 的数字 `message_seq`。序号只在同一会话内比较；`message_id` 仍是当前协议进程的操作句柄。
 - **引用消息**：`reply.data.message_seq` 为被引用消息的 QQ 序号（`replayMsgSeq`，也可从匹配的原消息补齐）。`reply.data.id` 是可用于 `get_msg` 的消息句柄；无法读取原消息时若仍有序号，则只上报序号。
 - **群历史**：不传 `message_seq` 时读取最新 `count` 条；指定序号时只读取该序号以前的消息，按从新到旧返回。需要时由 QQ 拉取缺失的消息。
+- **文件**：入站 `file.data.file` 为文件名，`file.data.file_size` 为字节数（字符串）；内容用 `get_file` 按消息取。
 - **图片**：入站 `image.data.file` 是已落盘原图路径或图片标识。用该值调用 `get_image` 可精确选择同一消息中的任意图片；本地缺失时尝试通过 QQ 下载原图，结果返回导出路径，不在响应中附加 base64。
 - **通知**：`group_upload`、`group_increase` / `group_decrease`、`group_admin`、
   `group_ban`、`group_card`、`group_recall` / `friend_recall`、`friend_add`、`notify`（poke）、
@@ -165,7 +168,7 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 
 - `offline_file`、poke、好友申请的部分 payload 仍是防御性收窄 + 校准日志状态。
 - 通用 `send_msg` 覆盖 text / at / face / image / voice / reply / json（ARK 透传）与
-  预处理 video；`file` / `forward` / `xml` 不走通用发送。
+  预处理 video / file；`forward` / `xml` 不走通用发送。
 - IPC 桥模式只启动接收链路（`subscribeOnly`），不装配 HTTP/WS、不起心跳、不广播 lifecycle。
 
 > 错误码、字段与边界实测见 [adapter 探针与样本](../../packages/adapter/docs/evidence/probes.md)。

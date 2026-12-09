@@ -37,22 +37,21 @@ describe("sanitizeMediaFileName", () => {
 });
 
 describe("MediaPreparer 路径边界与文件名清洗", () => {
-    it("清洗 file 元素名称并在允许目录内放置文件", async () => {
+    it("file 元素清洗名称、直接引用源文件并带内容 md5", async () => {
         const root = createTempDir("napuketto-media-ok-");
         const src = join(root, "source.bin");
         writeFileSync(src, "hello world");
 
-        const requestedNames: string[] = [];
-        const copiedTargets: Array<{ from: string; to: string }> = [];
+        let placed = false;
         const service = {
-            getRichMediaFilePathForGuild(req: { fileName: string }) {
-                requestedNames.push(req.fileName);
-                return join(root, "nt_data", "File", req.fileName);
+            getRichMediaFilePathForGuild() {
+                placed = true;
+                return join(root, "nt_data", "File", "x");
             },
         } as unknown as NodeIKernelMsgService;
         const util = {
-            copyFile(from: string, to: string) {
-                copiedTargets.push({ from, to });
+            copyFile() {
+                placed = true;
             },
         };
 
@@ -61,14 +60,14 @@ describe("MediaPreparer 路径边界与文件名清洗", () => {
             { type: "file", path: src, name: "..\\..\\payload\u0000.txt" },
         ]);
 
-        expect(requestedNames).toEqual(["payload.txt"]);
-        expect(copiedTargets).toEqual([
-            { from: src, to: join(root, "nt_data", "File", "payload.txt") },
-        ]);
+        expect(placed).toBe(false);
         expect(elements[0]).toMatchObject({
+            elementType: 3,
             fileElement: {
                 fileName: "payload.txt",
-                filePath: join(root, "nt_data", "File", "payload.txt"),
+                filePath: src,
+                fileSize: "11",
+                fileMd5: "5eb63bbbe01eeed093cb22bb8f5acdc3",
             },
         });
     });
@@ -93,7 +92,7 @@ describe("MediaPreparer 路径边界与文件名清洗", () => {
 
         const preparer = new MediaPreparer(service, util, [root]);
         await expect(
-            preparer.prepareSendElements([{ type: "file", path: src, name: "ok.bin" }]),
+            preparer.prepareSendElements([{ type: "voice", path: src }]),
         ).rejects.toMatchObject({
             code: "INVALID_PARAM",
         });

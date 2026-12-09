@@ -26,7 +26,7 @@ const DEFAULT_MAX_BYTES = 120 * 1024 * 1024;
 const HTTP_MEDIA_RE = /^https?:/i;
 
 type MediaDeps = Pick<OneBotApi, "getLocalMediaRoots" | "getMediaOutboundPolicy" | "logger">;
-type MediaElement = Extract<CanonicalElement, { type: "image" | "voice" | "video" }>;
+type MediaElement = Extract<CanonicalElement, { type: "image" | "voice" | "video" | "file" }>;
 type MediaByteKind =
     | "copiedBytes"
     | "decodedBytes"
@@ -38,7 +38,7 @@ type MutableMediaStats = {
 };
 
 function isMediaElement(el: CanonicalElement): el is MediaElement {
-    return el.type === "image" || el.type === "voice" || el.type === "video";
+    return el.type === "image" || el.type === "voice" || el.type === "video" || el.type === "file";
 }
 
 function countMediaItems(elements: readonly CanonicalElement[]): number {

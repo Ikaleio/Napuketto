@@ -33,6 +33,11 @@ const fetchPttTextSchema = z.object({
     message_id: z.union([z.number(), z.string()]),
 });
 
+const getFileSchema = z.object({
+    message_id: z.union([z.number(), z.string()]),
+    max_size: z.int().nonnegative().optional(),
+});
+
 export interface MediaInfoResult {
     file?: string;
     url?: string;
@@ -154,6 +159,47 @@ async function getImage(payload: GetMediaPayload, api: OneBotApi): Promise<Media
     return result;
 }
 
+/**
+ * 文件消息的内容：元素自带的 filePath 已完整落盘就直接导出，否则原生下载（私聊离线文件
+ * 收到时不落盘）后导出受控快照。
+ */
+async function getFile(
+    { message_id, max_size }: z.infer<typeof getFileSchema>,
+    api: OneBotApi,
+): Promise<MediaInfoResult> {
+    const { msgId, peer } = resolveMsgIdAndPeer(message_id, api.messageUnique);
+    const [msg] = await api.msgApi.fetchMsgsByMsgId(peer, [msgId]);
+    const element = msg?.elements.find((item) => item.fileElement != null);
+    const file = element?.fileElement;
+    if (msg === undefined || element === undefined || file == null) {
+        throw kernelError("消息不包含文件", "NOT_FOUND");
+    }
+    const declared = /^\d+$/.test(file.fileSize ?? "") ? Number(file.fileSize) : undefined;
+    if (max_size !== undefined && declared !== undefined && declared > max_size) {
+        throw kernelError("文件超过 max_size", "INVALID_PARAM");
+    }
+    const complete = async (source: string | null | undefined) => {
+        const local = source
+            ? await exportQqMedia(source, api.mediaBaseDir, api.cacheDir)
+            : undefined;
+        if (local === undefined) return undefined;
+        const { size } = await stat(local);
+        return declared === undefined || size === declared ? { local, size } : undefined;
+    };
+    const found =
+        (await complete(file.filePath)) ??
+        (await complete(await api.richMediaApi.downloadMessageFile(msg, element)));
+    if (found === undefined) throw kernelError("文件下载后无法导出", "NOT_FOUND");
+    if (max_size !== undefined && found.size > max_size) {
+        throw kernelError("文件超过 max_size", "INVALID_PARAM");
+    }
+    return {
+        file: found.local,
+        file_name: file.fileName ?? basename(found.local),
+        file_size: String(found.size),
+    };
+}
+
 async function downloadPttFallback(
     msgId: string,
     peer: Peer,
@@ -242,6 +288,11 @@ export function createMediaActions(api: OneBotApi): Ob11Action[] {
                     ? info
                     : await formatRecord(info, payload.out_format, api);
             },
+        }),
+        defineOb11Action({
+            name: "get_file",
+            schema: getFileSchema,
+            handle: (payload) => getFile(payload, api),
         }),
         defineOb11Action({
             name: "fetch_ptt_text",

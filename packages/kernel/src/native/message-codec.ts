@@ -247,10 +247,14 @@ function fileToCanonical(file: FileElement | null | undefined): CanonicalElement
     }
     const path = file.filePath ?? "";
     const name = file.fileName;
-    if (name == null) {
-        return { type: "file", path };
-    }
-    return { type: "file", path, name };
+    // fileSize 是字节数字符串（收发两向实测）。
+    const size = /^\d+$/.test(file.fileSize ?? "") ? Number(file.fileSize) : undefined;
+    return {
+        type: "file",
+        path,
+        ...(name == null ? {} : { name }),
+        ...(size === undefined ? {} : { size }),
+    };
 }
 
 /** wrapper 对无效引用 ID / seq 的归零占位值。 */

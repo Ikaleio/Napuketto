@@ -29,7 +29,12 @@ import { MediaPreparer } from "./media-prep.js";
 import { downloadPic } from "./pic.js";
 import { downloadPtt, fetchPttText } from "./ptt.js";
 import { fetchGroupHistory, fetchMessages, fetchMsgsByMsgId, fetchSingleMsg } from "./queries.js";
-import { confirmSend, MsgIdSequencer, SEND_CONFIRM_TIMEOUT_MS } from "./send-confirm.js";
+import {
+    confirmSend,
+    FILE_SEND_CONFIRM_TIMEOUT_MS,
+    MsgIdSequencer,
+    SEND_CONFIRM_TIMEOUT_MS,
+} from "./send-confirm.js";
 
 const QQ_EMOJI_ID_PATTERN = /^\d+$/;
 const MESSAGE_SEQ_PATTERN = /^[1-9]\d*$/;
@@ -110,6 +115,9 @@ export class MsgApi {
         // （getRichMediaFilePathForGuild → util.copyFile），否则发送器走未初始化
         // 的 FlashFileUploadService 导致 rich media transfer failed。
         const sendElements = await this.media.prepareSendElements(elements);
+        const timeoutMs = elements.some((el) => el.type === "file")
+            ? FILE_SEND_CONFIRM_TIMEOUT_MS
+            : SEND_CONFIRM_TIMEOUT_MS;
         const msgId = this.service.generateMsgUniqueId(target.chatType, this.ids.next());
         // NapCat 同款：msgId 塞 guildId，第一参 '0'
         const sendPeer: Peer = { ...target, guildId: msgId };
@@ -118,7 +126,7 @@ export class MsgApi {
         if (channel === null) {
             const raw = await raceWithTimeout(
                 this.service.sendMsg("0", sendPeer, sendElements, new Map()),
-                SEND_CONFIRM_TIMEOUT_MS,
+                timeoutMs,
                 () => {
                     throw kernelError("sendMsg 原生调用超时", "SEND_FAILED");
                 },
@@ -129,7 +137,7 @@ export class MsgApi {
         // 有事件通道：先注册确认监听（NapCat 式，事件可能早于 sendMsg 返回触发），
         // 再调 sendMsg。最终结果以事件 sendStatus 为准（raw.result 非 0 不判失败）。
         const controller = new AbortController();
-        const confirm = confirmSend(channel, msgId, target, controller.signal);
+        const confirm = confirmSend(channel, msgId, target, controller.signal, timeoutMs);
         try {
             // 原生回调可能晚于确认事件，也可能始终不返回。
             const native = Promise.resolve().then(() =>

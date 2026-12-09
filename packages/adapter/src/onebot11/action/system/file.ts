@@ -5,7 +5,7 @@
  * - upload_group_file：确认群目录中的文件后返回文件 ID。
  * - upload_private_file：发出闪传分享卡片并返回文件集 ID。
  *
- * 上传只接受本地路径和 `file://`；群文件还支持有显式文件名的 `base64://`。
+ * 上传接受本地路径、`file://` 和有显式文件名的 `base64://`。
  */
 
 import { basename } from "node:path";
@@ -48,6 +48,22 @@ interface UploadFileResult {
     file_id: string;
 }
 
+/** 上传源落到本地：路径 / `file://` 原样解析；`base64://` 没有文件名可取，必须带 name。 */
+async function stageUpload(
+    payload: { file: string; name?: string | undefined },
+    api: OneBotApi,
+): Promise<string> {
+    if (!isBase64MediaUri(payload.file)) {
+        return resolveLocalMedia(payload.file, api.getLocalMediaRoots?.());
+    }
+    if (!payload.name?.trim()) {
+        throw kernelError("base64:// 文件必须提供 name", "INVALID_PARAM");
+    }
+    return writeBase64Media(payload.file, api.cacheDir ?? MEDIA_TEMP_ROOT, {
+        maxBytes: MAX_GROUP_FILE_BYTES,
+    });
+}
+
 /** 文件收发域动作工厂（download_file / upload_group_file / upload_private_file）。 */
 export function createSystemFileActions(api: OneBotApi): Ob11Action[] {
     return [
@@ -78,15 +94,7 @@ export function createSystemFileActions(api: OneBotApi): Ob11Action[] {
             name: "upload_group_file",
             schema: uploadGroupFileSchema,
             handle: async (payload): Promise<UploadFileResult> => {
-                const base64 = isBase64MediaUri(payload.file);
-                if (base64 && !payload.name?.trim()) {
-                    throw kernelError("base64:// 群文件必须提供 name", "INVALID_PARAM");
-                }
-                const path = base64
-                    ? await writeBase64Media(payload.file, api.cacheDir ?? MEDIA_TEMP_ROOT, {
-                          maxBytes: MAX_GROUP_FILE_BYTES,
-                      })
-                    : await resolveLocalMedia(payload.file, api.getLocalMediaRoots?.());
+                const path = await stageUpload(payload, api);
                 const fileId = await api.richMediaApi.uploadGroupFile(
                     String(payload.group_id),
                     path,
@@ -100,7 +108,7 @@ export function createSystemFileActions(api: OneBotApi): Ob11Action[] {
             name: "upload_private_file",
             schema: uploadPrivateFileSchema,
             handle: async (payload): Promise<UploadFileResult> => {
-                const path = await resolveLocalMedia(payload.file, api.getLocalMediaRoots?.());
+                const path = await stageUpload(payload, api);
                 const peer = await resolveTargetPeer(
                     { user_id: payload.user_id },
                     api,

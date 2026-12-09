@@ -24,7 +24,7 @@ export type OB11MessageSegment =
       }
     | { type: "record"; data: { file: string; url?: string } }
     | { type: "video"; data: { file: string; url?: string; thumb?: string } }
-    | { type: "file"; data: { file: string } }
+    | { type: "file"; data: { file: string; name?: string; file_size?: string } }
     | {
           type: "reply";
           data: { id: string; message_seq?: number } | { id?: never; message_seq: number };

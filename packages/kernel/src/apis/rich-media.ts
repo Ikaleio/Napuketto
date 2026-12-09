@@ -50,7 +50,7 @@ const ROOT_FOLDER = "/";
 const GROUP_FILE_QUERY_TIMEOUT = 10_000;
 const GROUP_FILE_UPLOAD_TIMEOUT = 300_000;
 const FORWARD_IMAGE_DOWNLOAD_TIMEOUT = 10_000;
-const GROUP_FILE_DOWNLOAD_TIMEOUT = 120_000;
+const FILE_DOWNLOAD_TIMEOUT = 120_000;
 
 /** 群文件列表条目（fileInfo/folderInfo 取其一）。 */
 export interface GroupFileListItem {
@@ -151,6 +151,59 @@ export class RichMediaApi {
                 );
                 if (!update.filePath || update.fileErrCode !== "0") {
                     throw kernelError(update.fileErrMsg || "转发图片下载失败", "NOT_FOUND");
+                }
+                return update.filePath;
+            } finally {
+                off();
+            }
+        });
+    }
+
+    /**
+     * 下载消息里的文件元素（私聊离线文件不会自动落盘），完成回调返回本地文件路径。
+     * 已下载（transferStatus=2）时原生调用为 no-op、不再回调，调用方应先查元素自带的 filePath。
+     */
+    async downloadMessageFile(msg: RawMessage, elem: RawElement): Promise<string> {
+        const msgService = requireKernelService(this.session.getMsgService(), "getMsgService", [
+            "downloadRichMedia",
+        ]);
+        const elemId = elem.elementId;
+        if (elem.fileElement == null || !elemId) {
+            throw kernelError("消息元素不是文件", "NOT_FOUND");
+        }
+        return this.withFileEvents(async () => {
+            const event = Promise.withResolvers<RichMediaDownloadUpdate>();
+            const off = this.events.on("Msg/onRichMediaDownloadComplete", (update) => {
+                if (update.msgId === msg.msgId && update.msgElementId === elemId) {
+                    event.resolve(update);
+                }
+            });
+            try {
+                const update = await raceWithTimeout(
+                    Promise.all([
+                        event.promise,
+                        msgService.downloadRichMedia({
+                            msgId: msg.msgId,
+                            elemId,
+                            elementId: elemId,
+                            chatType: msg.chatType,
+                            peerUid: msg.peerUid,
+                            fileModelId: "",
+                            downloadType: RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN,
+                            downSourceType: 1,
+                            downloadSourceType: 1,
+                            triggerType: 1,
+                            thumbSize: 0,
+                            filePath: "",
+                        }),
+                    ]).then(([result]) => result),
+                    FILE_DOWNLOAD_TIMEOUT,
+                    () => {
+                        throw kernelError("等待文件下载超时", "TIMEOUT");
+                    },
+                );
+                if (!update.filePath || update.fileErrCode !== "0") {
+                    throw kernelError(update.fileErrMsg || "QQ 未返回文件下载路径", "NOT_FOUND");
                 }
                 return update.filePath;
             } finally {
@@ -306,7 +359,7 @@ export class RichMediaApi {
                             },
                         ),
                     ]).then(([result]) => result),
-                    GROUP_FILE_DOWNLOAD_TIMEOUT,
+                    FILE_DOWNLOAD_TIMEOUT,
                     () => {
                         throw kernelError("等待群文件下载超时", "TIMEOUT");
                     },

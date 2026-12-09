@@ -152,7 +152,11 @@ export function isOB11MessageSegment(val: unknown): val is OB11MessageSegment {
                 hasOptionalStringProp(data, "thumb")
             );
         case "file":
-            return hasStringProp(data, "file");
+            return (
+                hasStringProp(data, "file") &&
+                hasOptionalStringProp(data, "name") &&
+                hasOptionalStringProp(data, "file_size")
+            );
         case "reply":
         case "forward":
             return isStringOrNumber(data["id"]);
@@ -194,9 +198,15 @@ export function canonicalToSegment(el: CanonicalElement): OB11MessageSegment | n
             return { type: "record", data: mediaData(el.path, el.url) };
         case "video":
             return { type: "video", data: mediaData(el.path, el.url) };
-        // 群/私聊文件：data.file 取文件名（缺省路径）——go-cqhttp 兼容形状
+        // 群/私聊文件：data.file 取文件名（缺省路径）——go-cqhttp 兼容形状；内容经 get_file 取
         case "file":
-            return { type: "file", data: { file: el.name ?? el.path } };
+            return {
+                type: "file",
+                data: {
+                    file: el.name ?? el.path,
+                    ...(el.size === undefined ? {} : { file_size: String(el.size) }),
+                },
+            };
         case "reply":
             return replySegment(el.messageId, el.msgSeq);
         case "forward":
@@ -237,6 +247,14 @@ export function segmentToCanonical(seg: OB11MessageSegment): CanonicalElement | 
                 path: seg.data.file,
                 ...(seg.data.url === undefined ? {} : { url: seg.data.url }),
                 ...(seg.data.thumb === undefined ? {} : { thumbPath: seg.data.thumb }),
+            };
+        case "file":
+            return {
+                type: "file",
+                path: seg.data.file,
+                ...(seg.data.name === undefined || seg.data.name === ""
+                    ? {}
+                    : { name: seg.data.name }),
             };
         case "reply":
             return seg.data.id === undefined
@@ -296,7 +314,10 @@ const CQ_SEGMENT_BUILDERS = new Map<string, CqSegmentBuilder>([
         "file",
         (params) => ({
             type: "file",
-            data: { file: params["file"] ?? "" },
+            data: {
+                file: params["file"] ?? "",
+                ...(params["name"] === undefined ? {} : { name: params["name"] }),
+            },
         }),
     ],
     ["reply", (params) => replySegment(params["id"], params["message_seq"])],
