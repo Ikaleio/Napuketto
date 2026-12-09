@@ -168,3 +168,92 @@ test("OB11 indexes an inbound SILK record and exports an intact snapshot in its 
         silkFixture,
     );
 });
+
+test("OB11 downloads and exports the second image by its pre-download file key", async () => {
+    await using harness = await createIntegrationHarness();
+    attachFailureDump(harness.recorder);
+    const { request } = await harness.startOneBot11();
+    const first = join(harness.driver.qqDataDir, "first.png");
+    const second = join(harness.driver.qqDataDir, "second.png");
+    await writeFile(first, "not the requested image");
+    const message = inboundGroupMessage({
+        elementType: ElementType.PIC,
+        elementId: "1",
+        picElement: { sourcePath: first, fileName: basename(first) },
+    });
+    message.elements.push({
+        elementType: ElementType.PIC,
+        elementId: "2",
+        picElement: {
+            sourcePath: second,
+            fileName: basename(second),
+            fileSize: String(pngFixture.length),
+        },
+    });
+    harness.driver.messages.set(message.msgId, message);
+    harness.driver.intercept(
+        "msg.downloadRichMedia",
+        async ({ elementId, msgId, downloadType }) => {
+            if (msgId === message.msgId && elementId === "2" && downloadType === 1) {
+                await writeFile(second, pngFixture);
+            } else {
+                throw new Error("不是所选图片的原图下载请求");
+            }
+        },
+    );
+    const response = await request(`/get_group_msg_history?group_id=${groupId}&count=1`);
+    const history = z
+        .object({
+            data: z.object({
+                messages: z.tuple([
+                    z.object({
+                        message_seq: z.literal(41),
+                        message: z.tuple([
+                            z.object({ data: z.object({ file: z.literal(first) }) }),
+                            z.object({ data: z.object({ file: z.literal(basename(second)) }) }),
+                        ]),
+                    }),
+                ]),
+            }),
+        })
+        .parse(await response.json());
+    const file = history.data.messages[0].message[1].data.file;
+    assert.ok(!existsSync(second));
+    await assertSnapshot(
+        await request(`/get_image?${new URLSearchParams({ file })}`),
+        harness.tmpDir,
+        second,
+        pngFixture,
+    );
+});
+
+test("OB11 returns the same transcript after QQ discards its completed translation", async () => {
+    await using harness = await createIntegrationHarness();
+    attachFailureDump(harness.recorder);
+    const { request } = await harness.startOneBot11();
+    const ptt = { fileName: "incoming.silk", text: "" };
+    const message = inboundGroupMessage({
+        elementType: ElementType.PTT,
+        elementId: "1",
+        pttElement: ptt,
+    });
+    harness.driver.messages.set(message.msgId, message);
+    let translated = false;
+    harness.driver.intercept("msg.translatePtt2Text", async () => {
+        if (translated) return { result: 8, errMsg: "Translation already consumed" };
+        translated = true;
+        ptt.text = "一条语音消息";
+        return { result: 0, errMsg: "" };
+    });
+    const response = await request(`/get_group_msg_history?group_id=${groupId}&count=1`);
+    const { data } = z
+        .object({
+            data: z.object({ messages: z.tuple([z.object({ message_id: z.number() })]) }),
+        })
+        .parse(await response.json());
+    const path = `/fetch_ptt_text?message_id=${data.messages[0].message_id}`;
+    const expected = { status: "ok", retcode: 0, data: { text: "一条语音消息" } };
+    expect(await (await request(path)).json()).toMatchObject(expected);
+    ptt.text = "";
+    expect(await (await request(path)).json()).toMatchObject(expected);
+});

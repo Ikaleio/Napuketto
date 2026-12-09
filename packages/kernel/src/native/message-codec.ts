@@ -178,14 +178,14 @@ function picToCanonical(pic: PicElement | null | undefined): CanonicalElement {
     // picUrl（URL 可供下游下载）——严禁把不存在的本地路径暴露给协议层（下游
     // AstrBot 一类直接 stat 的消费者会 FileNotFoundError）。
     const url = firstNonEmpty(pic.picUrl);
-    let path = picLocalCandidates(pic).find((candidate) => existsSync(candidate));
-    if (path === undefined) {
-        path = url ?? "";
-    }
-    if (url === undefined) {
-        return { type: "image", path };
-    }
-    return { type: "image", path, url };
+    const path = picLocalCandidates(pic).find((candidate) => existsSync(candidate)) ?? url ?? "";
+    const fileKey = firstNonEmpty(pic.fileName, pic.md5HexStr, pic.md5, pic.fileUuid);
+    return {
+        type: "image",
+        path,
+        ...(url === undefined ? {} : { url }),
+        ...(fileKey === undefined ? {} : { fileKey }),
+    };
 }
 
 /** FACE 元素 → canonical face。 */

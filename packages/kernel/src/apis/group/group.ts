@@ -124,10 +124,17 @@ export class GroupApi {
 
     /** 群成员列表（forceFetch=true 强制拉取，默认缓存优先）。 */
     async getGroupMemberList(groupCode: string, forceFetch = false): Promise<GroupMember[]> {
-        const first = extractMemberPage(
+        let first = extractMemberPage(
             "getAllMemberList",
             await this.service.getAllMemberList(groupCode, forceFetch),
         );
+        // 强制刷新可能只触发同步而不附成员；此时从原生服务读刚刷新的快照。
+        if (forceFetch && first.finished && first.members.length === 0) {
+            first = extractMemberPage(
+                "getAllMemberList",
+                await this.service.getAllMemberList(groupCode, false),
+            );
+        }
         if (first.finished) {
             return first.members;
         }

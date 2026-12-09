@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { on, once } from "node:events";
 import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -70,7 +71,10 @@ function sendConfirmations(driver: FakeNativeDriver, count: number, sendStatus: 
 const sendResponse = z.object({
     status: z.literal("ok"),
     retcode: z.literal(0),
-    data: z.object({ message_id: z.number().int().positive() }),
+    data: z.object({
+        message_id: z.number().int().positive(),
+        message_seq: z.number().int().positive(),
+    }),
 });
 
 test("OB11 routes simultaneous sends, get_msg and delete_msg through confirmed snowflake IDs", async () => {
@@ -89,7 +93,9 @@ test("OB11 routes simultaneous sends, get_msg and delete_msg through confirmed s
                 post(request, "/send_group_msg", { group_id: groupId, message }),
             ),
         );
-        ids = replies.map((reply) => sendResponse.parse(reply).data.message_id);
+        const sent = replies.map((reply) => sendResponse.parse(reply).data);
+        expect(sent.map(({ message_seq }) => message_seq)).toEqual([1, 2, 3, 4, 5]);
+        ids = sent.map(({ message_id }) => message_id);
     } finally {
         clock.mockRestore();
     }
@@ -121,6 +127,42 @@ test("OB11 routes simultaneous sends, get_msg and delete_msg through confirmed s
             ]);
         }
         expect(driver.messages.has(expected.msgId)).toBe(false);
+    }
+});
+
+test("OB11 uses the same QQ sequence in the send result and the enabled self echo", async () => {
+    await using harness = await createIntegrationHarness();
+    attachFailureDump(harness.recorder);
+    const { request, wsUrl } = await harness.startOneBot11({
+        reportSelfMessage: true,
+        webSocket: true,
+    });
+    assert.ok(wsUrl);
+    const ws = new WebSocket(wsUrl);
+    const signal = AbortSignal.timeout(3_000);
+    try {
+        await once(ws, "open", { signal });
+        const event = z.object({
+            post_type: z.literal("message"),
+            message_id: z.number(),
+            message_seq: z.number(),
+            raw_message: z.literal("confirmed send"),
+        });
+        const incoming = (async () => {
+            for await (const [frame] of on(ws, "message", { signal, close: ["close"] })) {
+                assert.ok(frame instanceof MessageEvent);
+                const parsed = event.safeParse(JSON.parse(z.string().parse(frame.data)));
+                if (parsed.success) return parsed.data;
+            }
+            throw new Error("OB11 socket closed before the bot's echo");
+        })();
+        const [reply, echo] = await Promise.all([
+            post(request, "/send_group_msg", { group_id: groupId, message: "confirmed send" }),
+            incoming,
+        ]);
+        expect(echo).toMatchObject(sendResponse.parse(reply).data);
+    } finally {
+        ws.close();
     }
 });
 

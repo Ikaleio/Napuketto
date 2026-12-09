@@ -138,7 +138,7 @@ export function canonicalToSegment(el: CanonicalElement): OB11MessageSegment | n
         case "at":
             return { type: "at", data: atData(el.target, el.display) };
         case "image":
-            return { type: "image", data: mediaData(el.path, el.url) };
+            return { type: "image", data: mediaData(el.path || el.fileKey || "", el.url) };
         case "face":
             return { type: "face", data: { id: el.id } };
         case "voice":

@@ -2,6 +2,8 @@
  * 消息查询公共原语：MsgApi 门面、转发与语音子模块共用——原生 `{ result, msgList }`
  * 解包 → 业务消息数组。
  */
+import type { Logger } from "pino";
+import { errorMessage, isKernelError } from "../../infra/index.js";
 import type { NodeIKernelMsgService, Peer, RawMessage } from "../../types/index.js";
 import { unwrapResult } from "../result.js";
 
@@ -54,4 +56,94 @@ export async function fetchMessages(
         return [...list].reverse();
     }
     return list;
+}
+
+async function findLocalHistoryAnchor(
+    service: NodeIKernelMsgService,
+    target: Peer,
+    before: number | undefined,
+    logger: Pick<Logger, "debug"> | undefined,
+): Promise<RawMessage | undefined> {
+    if (before === undefined) return undefined;
+    try {
+        return await fetchSingleMsg(service, target, String(before));
+    } catch (err) {
+        // 序号在本地没有对应 msgId 时，仍可直接向 QQ 查询此区间。
+        logger?.debug({ error: errorMessage(err), before }, "群历史游标不在本地消息库");
+        return undefined;
+    }
+}
+
+/** 群历史使用 QQ 序号，不把序号误作为本地 msgId。 */
+export async function fetchGroupHistory(
+    service: NodeIKernelMsgService,
+    target: Peer,
+    count: number,
+    before: number | undefined,
+    logger: Pick<Logger, "warn" | "debug"> | undefined,
+): Promise<RawMessage[]> {
+    const anchor = await findLocalHistoryAnchor(service, target, before, logger);
+    const opts = { count, ...(anchor === undefined ? {} : { msgId: anchor.msgId }) };
+    const local =
+        before === undefined || anchor !== undefined
+            ? await fetchMessages(service, target, opts)
+            : [];
+    const messages = new Map<number, RawMessage>();
+    let newest = 0;
+    let oldest = Number.POSITIVE_INFINITY;
+    const collect = (page: RawMessage[]): void => {
+        for (const msg of page) {
+            const seq = Number(msg.msgSeq);
+            if (Number.isSafeInteger(seq) && seq > 0 && (before === undefined || seq < before)) {
+                messages.set(seq, msg);
+                newest = Math.max(newest, seq);
+                oldest = Math.min(oldest, seq);
+            }
+        }
+    };
+    const needsBackfill = () => messages.size < count || newest - oldest + 1 > messages.size;
+    collect(local);
+    // 本机可以有足量旧记录，但不知道 QQ 上的最新序号。
+    if (before === undefined && service.getAioFirstViewLatestMsgs !== undefined) {
+        try {
+            const raw = await service.getAioFirstViewLatestMsgs(target, count);
+            unwrapResult("getAioFirstViewLatestMsgs", raw);
+            collect(raw.msgList ?? []);
+        } catch (err) {
+            logger?.warn({ error: errorMessage(err) }, "QQ 群首屏历史拉取失败");
+        }
+    }
+    if (needsBackfill() && service.getMsgsBySeqAndCount !== undefined) {
+        try {
+            const seq = before ?? newest;
+            const raw = await service.getMsgsBySeqAndCount(target, String(seq), count, true, true);
+            unwrapResult("getMsgsBySeqAndCount", raw);
+            collect(raw.msgList ?? []);
+            // 原生读序号区间也会触发同步，补齐的数据可能在常规历史接口中可见。
+            if (needsBackfill() && (before === undefined || anchor !== undefined)) {
+                collect(await fetchMessages(service, target, opts));
+            }
+            if (messages.size < count && oldest > 1 && Number.isFinite(oldest)) {
+                const older = await service.getMsgsBySeqAndCount(
+                    target,
+                    String(oldest - 1),
+                    count - messages.size,
+                    true,
+                    true,
+                );
+                unwrapResult("getMsgsBySeqAndCount", older);
+                collect(older.msgList ?? []);
+            }
+        } catch (err) {
+            if (!isKernelError(err) || err.code !== "NOT_FOUND") {
+                if (messages.size === 0) throw err;
+                logger?.warn({ error: errorMessage(err) }, "QQ 群历史补拉失败，返回可读记录");
+            }
+        }
+    }
+    logger?.debug({ before, count, local: local.length, combined: messages.size }, "QQ 群历史");
+    return [...messages.entries()]
+        .sort(([a], [b]) => b - a)
+        .slice(0, count)
+        .map(([, msg]) => msg);
 }

@@ -34,6 +34,52 @@ const ordinaryMember: GroupMember = {
     role: NTGroupMemberRole.MEMBER,
 };
 
+test("OB11 reads the self profile and the refreshed native member snapshot", async () => {
+    await using harness = await createIntegrationHarness({
+        coldCache: true,
+        login: { uin: "10001", uid: "u_fake_self", nick: "" },
+        seed(driver) {
+            driver.intercept("profile.getUserDetailInfo", async () => ({
+                detail: {
+                    uid: "u_fake_self",
+                    uin: "10001",
+                    simpleInfo: { coreInfo: { nick: "Profile nickname" } },
+                },
+            }));
+            const member = { ...ordinaryMember, nick: "Previous snapshot" };
+            let refreshed = false;
+            driver.intercept("group.getAllMemberList", async (_group, forceFetch) => {
+                const infos = new Map<string, GroupMember>();
+                if (forceFetch && refreshed) {
+                    member.nick = "Refreshed snapshot";
+                } else {
+                    infos.set(member.uid, { ...member });
+                    refreshed = true;
+                }
+                return {
+                    errCode: 0,
+                    errMsg: "",
+                    result: { ids: [], infos, finish: true, hasRobot: false },
+                };
+            });
+        },
+    });
+    attachFailureDump(harness.recorder);
+    const { request } = await harness.startOneBot11();
+    expect(await post(request, "/get_login_info", {})).toMatchObject(
+        success({ user_id: 10001, nickname: "Profile nickname" }),
+    );
+    const group_id = Number(groups[0]);
+    expect(await post(request, "/get_group_member_list", { group_id })).toMatchObject(
+        success([{ user_id: 10002, nickname: "Previous snapshot" }]),
+    );
+    for (const no_cache of [true, false]) {
+        expect(await post(request, "/get_group_member_list", { group_id, no_cache })).toMatchObject(
+            success([{ user_id: 10002, nickname: "Refreshed snapshot" }]),
+        );
+    }
+});
+
 const groupQueries = [
     {
         protocol: "OB11",

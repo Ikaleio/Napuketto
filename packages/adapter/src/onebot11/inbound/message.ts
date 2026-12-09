@@ -11,6 +11,7 @@ import type { Ob11EventPipelineDeps } from "../api/onebot-api.js";
 import type { Ob11Enrichment } from "../enrichment.js";
 import type { OB11Config } from "../helper/index.js";
 import { toOb11MessageEvent } from "../helper/message-event.js";
+import { messageSequence } from "../helper/message-seq.js";
 import {
     collectGrayTipUids,
     hasFileElement,
@@ -25,6 +26,7 @@ export type Ob11InboundMessageDeps = Ob11EventPipelineDeps & { enrich: Ob11Enric
 /** OB11 消息域处理器（Msg/onRecvMsg 分流与翻译派发）。 */
 export class Ob11InboundMessage {
     private readonly deps: Ob11InboundMessageDeps;
+    private readonly recentSelfMessages = new Set<string>();
     // 收链路开关（start/subscribeOnly/reload 经 applyConfig 刷新）
     private reportSelfMessage = false;
     private messageFormat: "array" | "string" = "array";
@@ -57,8 +59,16 @@ export class Ob11InboundMessage {
             return;
         }
         // 自身消息：默认不上报（OB11 规范行为；reportSelfMessage=true 时上报）
-        if (!this.reportSelfMessage && String(msg.senderUin) === this.deps.selfUin) {
-            return;
+        if (String(msg.senderUin) === this.deps.selfUin) {
+            if (!this.reportSelfMessage || messageSequence(msg.msgSeq).message_seq === undefined) {
+                return;
+            }
+            if (this.recentSelfMessages.has(msg.msgId)) return;
+            if (this.recentSelfMessages.size >= 512) {
+                const oldest = this.recentSelfMessages.values().next();
+                if (!oldest.done) this.recentSelfMessages.delete(oldest.value);
+            }
+            this.recentSelfMessages.add(msg.msgId);
         }
         // 群文件报形式开关（）：on = group_upload notice 替代 message 事件
         if (this.groupUploadAsNotice && msg.chatType === ChatType.GROUP && hasFileElement(msg)) {
@@ -72,6 +82,18 @@ export class Ob11InboundMessage {
         this.broadcastMessageEvent(msg).catch((err: unknown) =>
             logEventFailure(this.deps.logger, "ob11: message 事件翻译失败（单条丢弃）", err),
         );
+    }
+
+    /** On Linux, our own sends can arrive only through send-status updates. */
+    handleSentMessage(msg: RawMessage): void {
+        if (
+            this.reportSelfMessage &&
+            msg.sendStatus === 2 &&
+            String(msg.senderUin) === this.deps.selfUin &&
+            !hasGrayTip(msg)
+        ) {
+            this.handleRawMessage(msg);
+        }
     }
 
     /**

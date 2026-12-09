@@ -71,15 +71,18 @@ export async function fetchPttText(
     if (ptt === null) {
         throw kernelError("消息中不包含语音", "NOT_FOUND");
     }
+    const cached = ptt.pttElement?.text;
+    if (cached) return cached;
     const raw = await service.translatePtt2Text(msgId, target, ptt);
     unwrapResult("translatePtt2Text", raw);
-    // 转写异步完成：再拉一次拿 text
-    const after = await fetchMsgsByMsgId(service, target, [msgId]);
-    const text = findPttElement(after)?.pttElement?.text;
-    if (text == null || text === "") {
-        throw kernelError("获取语音转文字结果失败", "UNKNOWN");
+    // 成功回执可能早于转写结果写回。
+    for (let poll = 0; poll < PTT_POLL_TIMES; poll++) {
+        if (poll > 0) await sleep(PTT_POLL_INTERVAL_MS);
+        const after = await fetchMsgsByMsgId(service, target, [msgId]);
+        const text = findPttElement(after)?.pttElement?.text;
+        if (text) return text;
     }
-    return text;
+    throw kernelError("获取语音转文字结果超时", "TIMEOUT");
 }
 
 /**

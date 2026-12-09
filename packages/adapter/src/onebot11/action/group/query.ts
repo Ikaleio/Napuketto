@@ -2,7 +2,7 @@
  * 群查询域动作
  *
  * 接 kernel GroupApi；群信息/成员动作优先读 GroupCache，no_cache=true
- * 直查 api。get_group_list 有实测校准：原生 getGroupList 返回值无数据（仅
+ * 刷新数据。get_group_list 有实测校准：原生 getGroupList 返回值无数据（仅
  * { result, errMsg }），列表经 onGroupListUpdate 事件推送 → GroupCache 维护。
  */
 import { type GroupMember, kernelError } from "@napuketto/kernel";
@@ -112,10 +112,10 @@ export function createGroupQueryActions(api: OneBotApi): Ob11Action[] {
                 const groupCode = String(payload.group_id);
                 const noCache = payload.no_cache === true;
                 let members: GroupMember[];
-                if (noCache || api.groupCache === undefined) {
+                if (api.groupCache === undefined) {
                     members = await api.groupApi.getGroupMemberList(groupCode, noCache);
                 } else {
-                    members = await api.groupCache.getMembers(groupCode);
+                    members = await api.groupCache.getMembers(groupCode, noCache);
                 }
                 const uinMap = await api.uidToUin(members.map((m) => m.uid));
                 return members.map((m) => toOb11GroupMemberInfo(groupCode, m, uinMap));

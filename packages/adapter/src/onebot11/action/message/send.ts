@@ -19,6 +19,7 @@ import {
     parseOB11MessageSegments,
     segmentsToCanonical,
 } from "../../helper/index.js";
+import { messageSequence } from "../../helper/message-seq.js";
 import type { OB11MessageSegment } from "../../types/index.js";
 import {
     defineOb11Action,
@@ -81,7 +82,7 @@ function parseSendMessage({ message, auto_escape }: SendMsgPayload): OB11Message
 async function sendOb11Message(
     payload: SendMsgPayload,
     deps: SendMsgDeps,
-): Promise<{ message_id: number }> {
+): Promise<{ message_id: number; message_seq?: number }> {
     const segments = parseSendMessage(payload);
     const peer = await resolveTargetPeer(payload, deps, "send_msg 需要 group_id 或 user_id");
     let canonical = segmentsToCanonical(segments);
@@ -121,8 +122,8 @@ async function sendOb11Message(
     // 群聊 at 段补显示名（uid → 群名片/昵称）：kernel 用它作 TEXT content，
     // 缺失时聊天框只剩「@」（fail-soft，查不到不影响发送）
     canonical = await fillAtDisplays(canonical, peer, deps);
-    const { msgId } = await deps.msgApi.sendMessage(peer, canonical);
-    return { message_id: deps.messageUnique.alloc(msgId, peer) };
+    const { msgId, msgSeq } = await deps.msgApi.sendMessage(peer, canonical);
+    return { message_id: deps.messageUnique.alloc(msgId, peer), ...messageSequence(msgSeq) };
 }
 
 /** send_msg 依赖中 groupCache 的非空视图（补 at 显示名用）。 */

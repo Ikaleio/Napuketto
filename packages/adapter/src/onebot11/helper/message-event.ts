@@ -21,6 +21,7 @@ import {
     canonicalToSegments,
     type ReceiveTranslateContext,
 } from "./data.js";
+import { messageSequence } from "./message-seq.js";
 import type { MessageUnique } from "./message-unique.js";
 
 /** RawMessage → OB11 消息事件（message_id 经 MessageUnique 映射并记录 peer）。
@@ -45,6 +46,7 @@ export function toOb11MessageEvent(
         self_id: selfId,
         post_type: "message" as const,
         message_id: messageId,
+        ...messageSequence(msg.msgSeq),
         message: messageFormat === "string" ? canonicalToCqMessage(elements) : segments,
         raw_message: canonicalToCqMessage(elements),
         font: 0,
@@ -80,12 +82,14 @@ export function toOb11MessageEvent(
         user_id: userId,
         nickname: firstNonEmptyString(senderNickname(msg), ctx.senderNickname) ?? "",
     };
+    const targetId = Number(msg.peerUin);
     const event: OB11PrivateMessageEvent = {
         ...base,
         message_type: "private",
         sub_type: subType,
         user_id: userId,
         sender,
+        ...(userId === selfId && targetId > 0 ? { target_id: targetId } : {}),
         ...(subType === "group" ? { temp_source: 0 } : {}),
     };
     return event;

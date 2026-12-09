@@ -15,6 +15,7 @@ import {
     canonicalToSegments,
     type ReceiveTranslateContext,
 } from "./data.js";
+import { messageSequence } from "./message-seq.js";
 import type { MessageUnique } from "./message-unique.js";
 
 /** RawMessage → OB11 消息信息（message_id 经 MessageUnique 映射）。
@@ -29,10 +30,9 @@ export function toOb11MessageInfo(
     if (msg.chatType === ChatType.GROUP) {
         messageType = "group";
     }
-    const seq = Number(msg.msgSeq);
     const info: OB11MessageInfo = {
         message_id: unique.allocMessage(msg),
-        ...(Number.isSafeInteger(seq) && seq > 0 ? { message_seq: seq } : {}),
+        ...messageSequence(msg.msgSeq),
         message_type: messageType,
         sender: {
             user_id: Number(msg.senderUin),

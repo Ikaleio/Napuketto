@@ -77,7 +77,7 @@ async function locateMedia(
 }
 
 async function getImage(payload: GetMediaPayload, api: OneBotApi): Promise<MediaInfoResult> {
-    const { element } = await locateMedia(payload, "image", api);
+    const { element, msgId, peer } = await locateMedia(payload, "image", api);
     const pic = element.picElement;
     if (pic == null) throw kernelError("消息不包含图片", "NOT_FOUND");
 
@@ -90,6 +90,24 @@ async function getImage(payload: GetMediaPayload, api: OneBotApi): Promise<Media
         if (!source) continue;
         const local = await exportQqMedia(source, api.mediaBaseDir, api.cacheDir);
         if (local !== undefined) return { ...result, file: local };
+    }
+    if (element.elementId) {
+        try {
+            const downloaded = await api.msgApi.downloadPic(
+                msgId,
+                peer,
+                element.elementId,
+                api.mediaBaseDir,
+            );
+            const local = await exportQqMedia(
+                downloaded.sourcePath ?? "",
+                api.mediaBaseDir,
+                api.cacheDir,
+            );
+            if (local !== undefined) return { ...result, file: local };
+        } catch (err) {
+            api.logger?.warn({ msgId, error: errorMessage(err) }, "ob11: 图片原图下载失败");
+        }
     }
     if (result.url && api.cacheDir) {
         try {

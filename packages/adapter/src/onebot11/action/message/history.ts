@@ -127,8 +127,16 @@ async function fetchAndTranslateHistory(
 ): Promise<{ messages: OB11MessageInfo[] }> {
     if (count === 0) return { messages: [] };
     const seq = messageSeq === undefined ? "0" : String(messageSeq);
-    const anchor = seq === "0" || seq === "" ? undefined : await findHistoryAnchor(peer, seq, deps);
-    const msgs = await readHistoryPage(peer, count, deps.msgApi, anchor);
+    const anchor = seq === "0" || seq === "" ? undefined : seq;
+    const msgs =
+        peer.chatType === ChatType.GROUP
+            ? await deps.msgApi.fetchGroupHistory(peer, count, groupAnchor(anchor), deps.logger)
+            : await readHistoryPage(
+                  peer,
+                  count,
+                  deps.msgApi,
+                  anchor === undefined ? undefined : await findHistoryAnchor(peer, anchor, deps),
+              );
     // 收集全部消息 at uid → 一次批量 uidToUin；有效 reply msgId 幂等登记，
     // 仅有 msgSeq 的 reply 在本批历史内反查并登记。
     const atUids = new Set<string>();
@@ -195,6 +203,15 @@ const getGroupMsgHistorySchema = z.object({
     group_id: positiveIdSchema,
     ...msgHistoryParamsSchema,
 });
+
+function groupAnchor(anchor: string | undefined): number | undefined {
+    if (anchor === undefined) return undefined;
+    const seq = Number(anchor);
+    if (!/^\d+$/.test(anchor) || !Number.isSafeInteger(seq) || seq < 1) {
+        throw kernelError("message_seq 需要有效的 QQ 消息序号", "INVALID_PARAM");
+    }
+    return seq;
+}
 
 const getFriendMsgHistorySchema = z.object({
     user_id: positiveIdSchema,

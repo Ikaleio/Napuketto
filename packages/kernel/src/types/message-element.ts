@@ -12,6 +12,8 @@ export type CanonicalElement =
           type: "image";
           path: string;
           url?: string;
+          /** 原生文件名或内容标识；本地文件未下载时仍可定位媒体。 */
+          fileKey?: string;
           /** 图片像素尺寸（协议层探测后填充；缺省时 kernel 读文件头兜底）。 */
           size?: { width: number; height: number };
           /** 图片 MIME（如 image/png；缺省时 kernel 按扩展名/文件头推断 picType）。 */

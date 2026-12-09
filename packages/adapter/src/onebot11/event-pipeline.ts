@@ -3,7 +3,12 @@
  * 域处理在 inbound/，异步回填在 enrichment.ts。
  */
 
-import { subscribeRawMessages } from "../internal/domain/raw-message.js";
+import {
+    forEachRawMessage,
+    isLiveMessage,
+    subscribeRawMessages,
+} from "../internal/domain/raw-message.js";
+import { startupBaselineSec } from "../internal/domain/startup-cutoff.js";
 import { logEventFailure } from "../internal/infra/log.js";
 import type { Ob11EventPipelineDeps } from "./api/onebot-api.js";
 import { Ob11Enrichment } from "./enrichment.js";
@@ -47,11 +52,17 @@ export class Ob11EventPipeline {
         // 启动 / 重连基准：早于此刻的历史消息与旧好友申请不再上报（issue #122）
         this.request.markStartup();
         const { msgChannel, groupChannel, friendChannel, buddyCacheEvents } = this.deps;
+        const baseline = startupBaselineSec();
         this.essence.start(groupChannel);
         this.unsubscribes.push(
             subscribeRawMessages(msgChannel, (msg) => this.message.handleRawMessage(msg), {
                 logger: this.deps.logger,
                 includeRevokeUpdates: true,
+            }),
+            msgChannel.on("Msg/onMsgInfoListUpdate", (messages) => {
+                forEachRawMessage(messages, (msg) => {
+                    if (isLiveMessage(msg, baseline)) this.message.handleSentMessage(msg);
+                });
             }),
             msgChannel.on("Msg/onRecvOfflineFileMsg", (a) => this.fileNotice.offlineFile(a)),
             msgChannel.on("Msg/onRecvSysMsg", (a) => this.sysMsg.handleRawArg(a)),

@@ -156,6 +156,21 @@ docker build --platform linux/amd64 --build-arg NAPUKETTO_VERSION="$version" --b
 | 首启卡住 / 下载失败 | 查 `qqdl.gtimg.cn` 出网，或挂载 `/opt/QQ` |
 | `EACCES` / 写文件失败 | 数据卷属主错，`chown -R 1000:1000` |
 
+## Vanilla 分支部署
+
+先按「自建镜像」构建 CLI `0.16.1`，将基础镜像标记为 `napuketto:upstream-cli-0.16.1`。
+在 `vanilla` 分支用锁文件安装依赖、构建工作区，再在仓库根目录用
+`docker build --platform linux/amd64 -f docker/Dockerfile.vanilla -t napuketto:vanilla .`
+装入分支产物。镜像校验基础镜像中的 kernel 和 adapter 版本，避免覆盖不匹配的发布包。
+
+升级前保存旧容器的 `docker inspect`、给原镜像留一个回滚标签，保留配置和所有数据挂载。
+在 Compose 覆盖文件里显式固定 `hostname` 和服务网络下的 `mac_address`，使用首次部署容器的值，
+不要每次重建生成新的设备身份。QQNT 会使用主机名及本机 GUID；保留数据卷中的登录库与设备文件，
+不要只保留账号目录。先校验配置，随后只替换 Napuketto 服务，不动其他容器或端口。
+
+如需扫码，只由账号所有者在已确定保留的容器上操作。二维码位于宿主机数据挂载下的
+`<QQ 号>/cache/qr/qrcode.png`；不要转发或把内容贴进日志、工单。回滚镜像不会恢复已经失效的 QQ 登录票据。
+
 ## 合规说明
 镜像只含 MIT 许可的本仓运行时代码与第三方系统库；腾讯 QQ 的二进制（`wrapper.node` 等）
 **不随镜像分发**，由使用者机器在运行时从腾讯官方 CDN 下载，请遵守腾讯软件许可与当地法律。

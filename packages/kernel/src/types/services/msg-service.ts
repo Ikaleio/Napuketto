@@ -98,6 +98,17 @@ export interface NodeIKernelMsgService {
         peer: Peer,
         msgSeq: string,
     ): Promise<GeneralCallResult & { msgList?: RawMessage[] }>;
+    getMsgsBySeqAndCount?(
+        peer: Peer,
+        msgSeq: string,
+        count: number,
+        queryOrder: boolean,
+        includeSelf: boolean,
+    ): Promise<GeneralCallResult & { msgList?: RawMessage[] }>;
+    getAioFirstViewLatestMsgs?(
+        peer: Peer,
+        count: number,
+    ): Promise<GeneralCallResult & { msgList?: RawMessage[] }>;
     /**
      * 富媒体主动下载（get_record 语音下载，实测：单参数对象，resolve undefined
      * ——结果只能经重拉消息元素观察；参数残缺时静默 no-op 不抛错；
@@ -109,6 +120,13 @@ export interface NodeIKernelMsgService {
         chatType: number;
         downloadType: number;
         thumbSize: number;
+        peerUid?: string;
+        elementId?: string;
+        fileModelId?: string;
+        downSourceType?: number;
+        triggerType?: number;
+        filePath?: string;
+        downloadSourceType?: number;
     }): Promise<void>;
     setMsgRead(peer: Peer): Promise<GeneralCallResult>;
     /** 消息表情表态（set_msg_emoji_like；setOrCancel=true 点赞，false 取消）。 */

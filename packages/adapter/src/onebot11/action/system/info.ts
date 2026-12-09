@@ -43,11 +43,13 @@ export function createSystemInfoActions(api: OneBotApi): Ob11Action[] {
         defineOb11Action({
             name: "get_login_info",
             schema: getLoginInfoSchema,
-            handle: (): Promise<LoginInfo> =>
-                Promise.resolve({
-                    user_id: Number(api.self.uin),
-                    nickname: api.self.nickname,
-                }),
+            handle: async (): Promise<LoginInfo> => {
+                const { uin, nickname } = api.self;
+                return {
+                    user_id: Number(uin),
+                    nickname: nickname || (await api.profileApi.getStrangerInfo(uin)).nickname,
+                };
+            },
         }),
         defineOb11Action({
             name: "get_version_info",

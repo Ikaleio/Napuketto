@@ -2,6 +2,7 @@
  * MsgApi：消息语义化 API 门面（ADR-009 统一错误语义）：内部解包原生 `{ result, errMsg }`，
  * 成功返回纯业务值、失败抛 KernelError；协议层只维护 `KernelErrorCode → 协议错误码` 映射表。
  */
+import type { Logger } from "pino";
 import {
     errorMessage,
     isKernelError,
@@ -18,18 +19,21 @@ import {
     type NodeIQQNTWrapperSession,
     type NudgeParam,
     type Peer,
+    type PicElement,
     type PttElement,
     type RawMessage,
 } from "../../types/index.js";
 import { checkLooseResult, unwrapResult } from "../result.js";
 import { fetchForwardMessage, forwardSingleMessage, sendForwardMessage } from "./forward.js";
 import { MediaPreparer } from "./media-prep.js";
+import { downloadPic } from "./pic.js";
 import { downloadPtt, fetchPttText } from "./ptt.js";
-import { fetchMessages, fetchMsgsByMsgId, fetchSingleMsg } from "./queries.js";
+import { fetchGroupHistory, fetchMessages, fetchMsgsByMsgId, fetchSingleMsg } from "./queries.js";
 import { confirmSend, MsgIdSequencer, SEND_CONFIRM_TIMEOUT_MS } from "./send-confirm.js";
 
 const QQ_EMOJI_ID_PATTERN = /^\d+$/;
 const MESSAGE_SEQ_PATTERN = /^[1-9]\d*$/;
+const MAX_PTT_TRANSCRIPTS = 512;
 
 /** 收藏表情项 → url（字段名待校准，url/imageUrl/emojiUrl 逐个兜底）。 */
 function extractFavEmojiUrls(list: unknown[]): string[] {
@@ -76,6 +80,7 @@ export class MsgApi {
     private readonly ids = new MsgIdSequencer();
     /** 富媒体元素准备器（md5 / 目标路径 / copyFile 落盘）。 */
     private readonly media: MediaPreparer;
+    private readonly pttTranscripts = new Map<string, Promise<string>>();
 
     constructor(session: NodeIQQNTWrapperSession, channel?: MsgEventChannel, util?: unknown) {
         this.service = requireKernelService(session.getMsgService(), "getMsgService", [
@@ -97,7 +102,10 @@ export class MsgApi {
      *   guildId 字段，按它去 get_msg / recallMsg 查不到（消息其实已发出）。优先返回事件 msgId，
      *   缺失时回退生成值（Windows 侧行为不变）。
      */
-    async sendMessage(target: Peer, elements: CanonicalElement[]): Promise<{ msgId: string }> {
+    async sendMessage(
+        target: Peer,
+        elements: CanonicalElement[],
+    ): Promise<{ msgId: string; msgSeq?: string }> {
         // NapCat 式富媒体预处理：PIC 元素补 md5/fileName/sourcePath 并放置文件
         // （getRichMediaFilePathForGuild → util.copyFile），否则发送器走未初始化
         // 的 FlashFileUploadService 导致 rich media transfer failed。
@@ -128,7 +136,7 @@ export class MsgApi {
                 this.service.sendMsg("0", sendPeer, sendElements, new Map()),
             );
             const confirmed = await Promise.race([confirm, native.then(() => confirm)]);
-            return { msgId: confirmed.msgId || msgId };
+            return { msgId: confirmed.msgId || msgId, msgSeq: confirmed.msgSeq };
         } finally {
             controller.abort();
         }
@@ -146,6 +154,16 @@ export class MsgApi {
         opts: { count: number; msgId?: string },
     ): Promise<RawMessage[]> {
         return fetchMessages(this.service, target, opts);
+    }
+
+    /** 从最新记录或指定 QQ 序号之前读取群历史。 */
+    async fetchGroupHistory(
+        target: Peer,
+        count: number,
+        before: number | undefined,
+        logger?: Pick<Logger, "warn" | "debug">,
+    ): Promise<RawMessage[]> {
+        return fetchGroupHistory(this.service, target, count, before, logger);
     }
 
     /** 按 msgId 批量拉取消息（get_msg / 精华消息 / ptt 转文字共用）。 */
@@ -205,7 +223,22 @@ export class MsgApi {
 
     /** 语音转文字（fetch_ptt_text）。 */
     async fetchPttText(msgId: string, target: Peer): Promise<string> {
-        return fetchPttText(this.service, msgId, target);
+        const key = JSON.stringify([target.chatType, target.peerUid, msgId]);
+        const cached = this.pttTranscripts.get(key);
+        if (cached !== undefined) return await cached;
+
+        const pending = fetchPttText(this.service, msgId, target);
+        this.pttTranscripts.set(key, pending);
+        if (this.pttTranscripts.size > MAX_PTT_TRANSCRIPTS) {
+            const oldest = this.pttTranscripts.keys().next();
+            if (!oldest.done) this.pttTranscripts.delete(oldest.value);
+        }
+        try {
+            return await pending;
+        } catch (err) {
+            if (this.pttTranscripts.get(key) === pending) this.pttTranscripts.delete(key);
+            throw err;
+        }
     }
 
     /** 标记会话已读。 */
@@ -217,6 +250,16 @@ export class MsgApi {
     /** 语音主动下载（get_record 本地未命中兜底）。 */
     async downloadPtt(msgId: string, target: Peer): Promise<PttElement> {
         return downloadPtt(this.service, msgId, target);
+    }
+
+    /** 图片原图主动下载（get_image 本地未命中兜底）。 */
+    async downloadPic(
+        msgId: string,
+        target: Peer,
+        elemId: string,
+        mediaBaseDir?: string,
+    ): Promise<PicElement> {
+        return downloadPic(this.service, target, msgId, elemId, mediaBaseDir);
     }
 
     /** 发送输入状态（set_input_status；eventType=1 输入中，0 停止）。 */

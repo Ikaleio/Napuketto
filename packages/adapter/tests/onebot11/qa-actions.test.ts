@@ -63,7 +63,11 @@ function raw(seq: number, elements: RawElement[] = []): RawMessage {
     };
 }
 
-function fixture(messages: RawMessage[] = [], system?: OneBotSystemOptions) {
+function fixture(
+    messages: RawMessage[] = [],
+    system?: OneBotSystemOptions,
+    firstView: RawMessage[] = [],
+) {
     const state = { submitted: 0, emoji: new Set<string>() };
     const service = stub<NodeIKernelMsgService>({
         sendMsg: async () => {
@@ -86,6 +90,22 @@ function fixture(messages: RawMessage[] = [], system?: OneBotSystemOptions) {
         getMsgsByMsgId: async (target, ids) => ({
             ...success,
             msgList: messages.filter((m) => m.peerUid === target.peerUid && ids.includes(m.msgId)),
+        }),
+        getAioFirstViewLatestMsgs: async (target, count) => ({
+            ...success,
+            msgList: firstView.filter((msg) => msg.peerUid === target.peerUid).slice(0, count),
+        }),
+        getMsgsBySeqAndCount: async (target, seq, count, older, includeSelf) => ({
+            ...success,
+            msgList: messages
+                .filter(
+                    (m) =>
+                        m.peerUid === target.peerUid &&
+                        (seq === "0" || Number(m.msgSeq) <= Number(seq)) &&
+                        older &&
+                        includeSelf,
+                )
+                .slice(0, count),
         }),
         setMsgEmojiLikes: async (target, seq, id, type, set) => {
             const key = [target.peerUid, seq, id, type].join("/");
@@ -177,9 +197,11 @@ it("HTTP 挂载标准动作路径，解析查询参数并保留根路径 echo", 
     }
 });
 
-it("群历史续读短页，按 QQ 序号锚定并兼容本地消息 ID", async () => {
+it("群历史补齐本地短页，使用 QQ 序号而不是进程内句柄定位", async () => {
     const messages = [raw(12), raw(11), raw(10), raw(9), raw(8), raw(7)];
     const { api, call } = fixture(messages);
+    // A process-local handle can collide numerically with a QQ sequence in the same chat.
+    for (const seq of [12, 11, 10, 9, 8, 7, 6, 5]) api.messageUnique.alloc(raw(seq).msgId, peer);
     const history = (payload: { message_seq?: string | number; count: number }) =>
         call("get_group_msg_history", { group_id: 10002, ...payload });
     expect(await history({ count: 4 })).toMatchObject({
@@ -188,21 +210,27 @@ it("群历史续读短页，按 QQ 序号锚定并兼容本地消息 ID", async 
     });
     expect(await history({ count: 3, message_seq: "8" })).toMatchObject({
         retcode: 0,
-        data: { messages: [8, 7].map((message_seq) => ({ message_seq })) },
+        data: { messages: [{ message_seq: 7 }] },
     });
-    const shortId = api.messageUnique.getMessageId(raw(11).msgId);
-    if (shortId === undefined) throw new Error("历史消息没有登记");
-    expect(await history({ count: 2, message_seq: shortId })).toMatchObject({
+    expect(await history({ count: 2, message_seq: 11 })).toMatchObject({
         retcode: 0,
-        data: { messages: [11, 10].map((message_seq) => ({ message_seq })) },
+        data: { messages: [10, 9].map((message_seq) => ({ message_seq })) },
     });
     expect(await history({ count: 1, message_seq: 0 })).toMatchObject({
         retcode: 0,
         data: { messages: [{ message_seq: 12 }] },
     });
-    expect(
-        await call("get_group_msg_history", { group_id: 10099, message_seq: shortId }),
-    ).toMatchObject({ retcode: 102 });
+    expect(await call("get_group_msg_history", { group_id: 10099, message_seq: 11 })).toMatchObject(
+        { retcode: 0, data: { messages: [] } },
+    );
+});
+
+it("群历史首屏不把条数足够的旧本地页当作最新消息", async () => {
+    const { call } = fixture([raw(7)], undefined, [raw(12)]);
+    expect(await call("get_group_msg_history", { group_id: 10002, count: 1 })).toMatchObject({
+        retcode: 0,
+        data: { messages: [{ message_seq: 12 }] },
+    });
 });
 
 it("get_msg 使用数字 UIN、反查和占位 UID 的数字后缀，无法还原时保留显示文本", async () => {

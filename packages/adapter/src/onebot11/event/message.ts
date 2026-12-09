@@ -28,6 +28,7 @@ export interface OB11GroupMessageEvent extends OB11BaseEvent {
     /** 消息子类型：normal 普通 / anonymous 匿名 / notice 系统提示。 */
     sub_type: "normal" | "anonymous" | "notice";
     message_id: number;
+    message_seq?: number;
     group_id: number;
     user_id: number;
     message: OB11Message;
@@ -44,7 +45,10 @@ export interface OB11PrivateMessageEvent extends OB11BaseEvent {
     /** 消息子类型：friend 好友 / group 临时会话 / other / self 自身。 */
     sub_type: "friend" | "group" | "other" | "self";
     message_id: number;
+    message_seq?: number;
     user_id: number;
+    /** 本账号发送的私聊消息携带对端 QQ 号。 */
+    target_id?: number;
     message: OB11Message;
     raw_message: string;
     font: number;

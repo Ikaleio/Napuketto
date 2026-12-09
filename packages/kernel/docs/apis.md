@@ -17,6 +17,8 @@
 
 ## 消息发送与表态
 
+- **消息序号与历史**：保留发送确认中的 QQ 消息序号。按序号读取群历史时不依赖当前进程分配的协议消息 ID，未指定锚点时从最新记录开始。
+- **收到的媒体**：原图下载完成后重新读取对应图片元素；语音转文字优先使用原生已转写文本，并在当前账号会话中复用成功结果。
 - **戳一戳**：原生方法接受三个位置参数。会话由 `Peer` 标识，后两个参数为 UID 字符串，原生拒绝时传播错误。
 - **`sendMessage` 返回 `msgId`**：`MsgApi.sendMessage` 用 `generateMsgUniqueId` 生成 id 塞进 `peer.guildId`、首参传 `"0"`，再等 `Msg/onMsgInfoListUpdate` 中 `sendStatus` 为 `2`/`3` 的确认（15s 超时）。`confirmSend` 按更新消息的 `guildId` 关联本次发送，忽略无关消息和非终态，状态 `0` 或超时均抛 `SEND_FAILED` 并清理监听与定时器。返回值取确认消息的 `msgId`，缺失才回退生成值（Linux wrapper 落库 id 与生成值不同，必须以确认消息为准，否则 `get_msg` / `recallMsg` 查不到）。
 - **按原生消息 ID 表态**：`MsgApi.setMsgEmojiLikeById(peer, { msgId, emojiId, like })` 供 Loader IPC 和 Satori 共用。`msgId` 为非空原生字符串，`emojiId` 为十进制 QQ 系统表情索引，表情类型固定为 `"1"`。每次用 `fetchMsgsByMsgId` 查询并同时匹配消息 ID、会话类型和会话 UID，再用查到的正数 `msgSeq` 字符串调用 `setMsgEmojiLike`。错误码为 `INVALID_PARAM`（参数格式）、`NOT_FOUND`（会话内无匹配消息）、`INVALID_STATE`（无可用序号）。
