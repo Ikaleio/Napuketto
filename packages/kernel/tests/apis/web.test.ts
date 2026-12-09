@@ -42,6 +42,45 @@ async function serve(handler: RequestListener) {
 }
 
 describe("群空间 WebApi HTTP 生命周期", () => {
+    it("普通 feeds 省略置顶字段时，在同一 QQ 会话读取公告详情", async () => {
+        const { api, fetch } = await serve((req, res) => {
+            const url = new URL(req.url ?? "/", "http://localhost");
+            expect(req.method).toBe("GET");
+            expect(req.headers.cookie).toBe("skey=test-skey; p_skey=test-cookie");
+            if (url.pathname.endsWith("get_t_list")) {
+                res.end(
+                    JSON.stringify({
+                        ec: 0,
+                        feeds: [
+                            { fid: "needs-detail", pubt: 4, msg: { text: "A&nbsp;&amp;&nbsp;B" } },
+                        ],
+                        inst: [
+                            {
+                                fid: "already-known",
+                                pubt: 2,
+                                msg: { text: "inst" },
+                                settings: { inst_no_pinned: 1 },
+                            },
+                        ],
+                    }),
+                );
+                return;
+            }
+            expect(url.pathname).toBe("/cgi-bin/announce/get_feed");
+            expect(Object.fromEntries(url.searchParams)).toEqual({
+                qid: "123",
+                fid: "needs-detail",
+                bkn: TicketApi.getBkn("test-skey"),
+            });
+            res.end('{"ec":0,"pinned":1}');
+        });
+        expect(await api.getGroupNotices("123")).toMatchObject([
+            { notice_id: "needs-detail", pinned: true, message: { text: "A & B" } },
+            { notice_id: "already-known", pinned: false },
+        ]);
+        expect(fetch.mock.calls[0]?.[1]?.signal).toBe(fetch.mock.calls[1]?.[1]?.signal);
+    });
+
     it("合并 feeds 与 inst，恢复置顶及图片元数据，实体恰好解码一次", async () => {
         const { api } = await serve((req, res) => {
             const url = new URL(req.url ?? "/", "http://localhost");
@@ -103,7 +142,7 @@ describe("群空间 WebApi HTTP 生命周期", () => {
                 notice_id: "feed",
                 sender_id: 1234,
                 publish_time: 17,
-                message: { text: "\n\r\u00a0&<>\"'😀&lt;", image, images: image },
+                message: { text: "\n\r &<>\"'😀&lt;", image, images: image },
                 pinned: true,
                 confirm_required: true,
                 read_num: 3,

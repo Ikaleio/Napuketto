@@ -18,7 +18,8 @@ export interface GroupNotice {
 }
 
 const namedEntities: Readonly<Record<string, string>> = {
-    nbsp: "\u00a0",
+    // QQ encodes ordinary spaces this way, not only literal non-breaking spaces.
+    nbsp: " ",
     amp: "&",
     lt: "<",
     gt: ">",
@@ -111,8 +112,10 @@ function mergeFeeds(response: Record<string, unknown>) {
     return byId;
 }
 
-export function readGroupNotices(response: Record<string, unknown>): GroupNotice[] {
-    const notices: GroupNotice[] = [];
+type ListedNotice = Omit<GroupNotice, "pinned"> & { pinned: boolean | undefined };
+
+export function readGroupNotices(response: Record<string, unknown>): ListedNotice[] {
+    const notices: ListedNotice[] = [];
     for (const [id, { item, flags }] of mergeFeeds(response)) {
         const msg = item?.["msg"];
         if (item === undefined || !isRecord(msg)) continue;
@@ -126,7 +129,7 @@ export function readGroupNotices(response: Record<string, unknown>): GroupNotice
                 image,
                 images: image,
             },
-            pinned: flags.pinned ?? false,
+            pinned: flags.pinned,
             confirm_required: flags.confirm ?? false,
             ...(flags.read === undefined ? {} : { read_num: flags.read }),
         });

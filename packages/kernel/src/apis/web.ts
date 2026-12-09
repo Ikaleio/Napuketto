@@ -11,6 +11,7 @@ import { TicketApi } from "./ticket.js";
 /** 群空间域名（Cookie 归属）。 */
 const QUN_DOMAIN = "qun.qq.com";
 const ANNOUNCE_URL = "https://web.qun.qq.com/cgi-bin/announce/";
+const NOTICE_DETAIL_CONCURRENCY = 4;
 
 /** 精华消息页大小（分页拉取）。 */
 const ESSENCE_PAGE_LIMIT = 50;
@@ -135,18 +136,48 @@ export class WebApi {
 
     /** 群公告（包括发给新成员的 inst 记录）。 */
     async getGroupNotices(groupCode: string): Promise<GroupNotice[]> {
-        return readGroupNotices(
-            await this.requestNotice("get_t_list", {
-                qid: groupCode,
-                ft: "23",
-                s: "-1",
-                n: "20",
-                ni: "1",
-                i: "1",
-                log_read: "1",
-                platform: "1",
-            }),
+        const request = await this.createRequest(undefined);
+        const notices = readGroupNotices(
+            await this.requestNotice(
+                "get_t_list",
+                {
+                    qid: groupCode,
+                    ft: "23",
+                    s: "-1",
+                    n: "20",
+                    ni: "1",
+                    i: "1",
+                    log_read: "1",
+                    platform: "1",
+                },
+                request,
+            ),
         );
+        // 普通 feeds 经常不返回 pinned；详情才能区分未置顶与省略字段。
+        const unresolved = notices.filter((notice) => notice.pinned === undefined);
+        let index = 0;
+        await Promise.all(
+            Array.from(
+                { length: Math.min(unresolved.length, NOTICE_DETAIL_CONCURRENCY) },
+                async () => {
+                    let notice = unresolved[index++];
+                    while (notice !== undefined) {
+                        const detail = await this.requestNotice(
+                            "get_feed",
+                            {
+                                qid: groupCode,
+                                fid: notice.notice_id,
+                            },
+                            request,
+                        );
+                        const pinned = detail["pinned"];
+                        notice.pinned = pinned === 1 || pinned === "1" || pinned === true;
+                        notice = unresolved[index++];
+                    }
+                },
+            ),
+        );
+        return notices.map((notice) => ({ ...notice, pinned: notice.pinned ?? false }));
     }
 
     async sendGroupNotice(
@@ -178,13 +209,14 @@ export class WebApi {
     }
 
     private async requestNotice(
-        path: "get_t_list" | "add_qun_notice" | "del_feed",
+        path: "get_t_list" | "get_feed" | "add_qun_notice" | "del_feed",
         fields: Record<string, string>,
+        request?: QunRequest,
     ): Promise<Record<string, unknown>> {
-        const { signal, cookie } = await this.createRequest(undefined);
+        const { signal, cookie } = request ?? (await this.createRequest(undefined));
         const bkn = TicketApi.getBkn(cookie["skey"] || cookie["p_skey"] || "");
         const params = new URLSearchParams({ ...fields, bkn });
-        const get = path === "get_t_list";
+        const get = path === "get_t_list" || path === "get_feed";
         const result = await withQunErrors(signal, async () => {
             const response = await fetch(`${ANNOUNCE_URL}${path}?${get ? params : `bkn=${bkn}`}`, {
                 signal,
