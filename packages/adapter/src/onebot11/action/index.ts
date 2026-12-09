@@ -13,6 +13,7 @@ import type { OneBotApi } from "../api/onebot-api.js";
 import type { Ob11Action } from "./base-action.js";
 import { createFriendManageActions } from "./friend/manage.js";
 import { createFriendQueryActions } from "./friend/query.js";
+import { createGroupAnnouncementActions } from "./group/announcement.js";
 import { createGroupEssenceActions } from "./group/essence.js";
 import { createGroupFileOpActions } from "./group/files-op.js";
 import { createGroupFileQueryActions } from "./group/files-query.js";
@@ -43,7 +44,7 @@ export interface Ob11ActionDeps {
 /** 动作工厂签名（各领域文件提供，按域组装动作）。 */
 type Ob11ActionFactory = (api: OneBotApi) => Ob11Action[];
 
-/** 全部领域工厂（18 个：message×5 + group×7 + friend×2 + system×4）。 */
+/** 全部领域工厂，按消息、群、好友及系统域组织。 */
 const ACTION_FACTORIES: Ob11ActionFactory[] = [
     createSendActions,
     createHistoryActions,
@@ -53,6 +54,7 @@ const ACTION_FACTORIES: Ob11ActionFactory[] = [
     createGroupManageActions,
     createGroupQueryActions,
     createGroupEssenceActions,
+    createGroupAnnouncementActions,
     createGroupNotifyActions,
     createGroupSystemMsgActions,
     createGroupFileQueryActions,

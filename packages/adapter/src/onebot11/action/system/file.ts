@@ -5,15 +5,16 @@
  * - upload_group_file：确认群目录中的文件后返回文件 ID。
  * - upload_private_file：发出闪传分享卡片并返回文件集 ID。
  *
- * 输入只接受本地路径与 `file://` URI：远程 `http(s)://` / `base64://` 需要下载缓存与媒体
- * 依赖，当前未接（明确报错，不静默失败）。
+ * 上传只接受本地路径和 `file://`；群文件还支持有显式文件名的 `base64://`。
  */
 
 import { basename } from "node:path";
 import { kernelError } from "@napuketto/kernel";
 import { z } from "zod";
+import { isBase64MediaUri, writeBase64Media } from "../../../internal/domain/base64-media.js";
 import { cacheProtocolDownload } from "../../../internal/domain/media.js";
 import { resolveLocalMedia } from "../../../internal/infra/local-media.js";
+import { MEDIA_TEMP_ROOT } from "../../../internal/infra/media-cache.js";
 import type { OneBotApi } from "../../api/onebot-api.js";
 import {
     defineOb11Action,
@@ -21,6 +22,7 @@ import {
     positiveIdSchema,
     resolveTargetPeer,
 } from "../base-action.js";
+import { MAX_GROUP_FILE_BYTES } from "../limits.js";
 
 const downloadFileSchema = z.object({
     url: z.string(),
@@ -76,7 +78,15 @@ export function createSystemFileActions(api: OneBotApi): Ob11Action[] {
             name: "upload_group_file",
             schema: uploadGroupFileSchema,
             handle: async (payload): Promise<UploadFileResult> => {
-                const path = await resolveLocalMedia(payload.file, api.getLocalMediaRoots?.());
+                const base64 = isBase64MediaUri(payload.file);
+                if (base64 && !payload.name?.trim()) {
+                    throw kernelError("base64:// 群文件必须提供 name", "INVALID_PARAM");
+                }
+                const path = base64
+                    ? await writeBase64Media(payload.file, api.cacheDir ?? MEDIA_TEMP_ROOT, {
+                          maxBytes: MAX_GROUP_FILE_BYTES,
+                      })
+                    : await resolveLocalMedia(payload.file, api.getLocalMediaRoots?.());
                 const fileId = await api.richMediaApi.uploadGroupFile(
                     String(payload.group_id),
                     path,

@@ -11,7 +11,6 @@ import { cacheMediaFile } from "../infra/media-cache.js";
 
 const BASE64_SCHEME = "base64://";
 const MAX_DATA_BYTES = 30 * 1024 * 1024;
-const MAX_BASE64_CHARS = Math.ceil(MAX_DATA_BYTES / 3) * 4;
 const BASE64_CHUNK_CHARS = 64 * 1024;
 const INVALID_BASE64_CHAR = /[^a-zA-Z0-9+/_-]/;
 const DETECTED_EXTENSION_RE = /^[a-zA-Z0-9]+$/;
@@ -20,6 +19,7 @@ export interface Base64MediaOptions {
     /** 写盘前以精确解码字节数扣减调用方预算；抛错则不创建缓存条目。 */
     reserve?: ((bytes: number) => void) | undefined;
     signal?: AbortSignal | undefined;
+    maxBytes?: number;
 }
 
 export function isBase64MediaUri(uri: string): boolean {
@@ -27,9 +27,10 @@ export function isBase64MediaUri(uri: string): boolean {
 }
 
 /** 由编码长度推出解码字节数；长度、填充或上限不合法时在分配缓存前拒绝。 */
-function measure(uri: string): { end: number; bytes: number } {
+function measure(uri: string, maxBytes: number): { end: number; bytes: number } {
     const length = uri.length - BASE64_SCHEME.length;
-    if (length > MAX_BASE64_CHARS) throw kernelError("base64:// 编码载荷超出限制", "INVALID_PARAM");
+    if (length > Math.ceil(maxBytes / 3) * 4)
+        throw kernelError("base64:// 编码载荷超出限制", "INVALID_PARAM");
     const padding = uri.endsWith("==") ? 2 : uri.endsWith("=") ? 1 : 0;
     const chars = length - padding;
     const tail = chars % 4;
@@ -37,7 +38,7 @@ function measure(uri: string): { end: number; bytes: number } {
         throw kernelError("base64:// 载荷长度或填充无效", "INVALID_PARAM");
     }
     const bytes = Math.floor((chars * 3) / 4);
-    if (bytes > MAX_DATA_BYTES) throw kernelError("base64:// 解码媒体超出限制", "INVALID_PARAM");
+    if (bytes > maxBytes) throw kernelError("base64:// 解码媒体超出限制", "INVALID_PARAM");
     return { end: BASE64_SCHEME.length + chars, bytes };
 }
 
@@ -49,7 +50,7 @@ export async function writeBase64Media(
 ): Promise<string> {
     const { signal } = options;
     signal?.throwIfAborted();
-    const { end, bytes } = measure(uri);
+    const { end, bytes } = measure(uri, options.maxBytes ?? MAX_DATA_BYTES);
     options.reserve?.(bytes);
     return await cacheMediaFile(cacheDir, ".bin", async (raw) => {
         await writeChunks(raw, uri, end, bytes, signal);
@@ -81,7 +82,7 @@ async function writeChunks(
                 throw kernelError("base64:// 载荷包含无效字符", "INVALID_PARAM");
             const bytes = Buffer.from(chunk, "base64");
             written += bytes.byteLength;
-            if (written > MAX_DATA_BYTES)
+            if (written > expectedBytes)
                 throw kernelError("base64:// 解码媒体超出限制", "INVALID_PARAM");
             await handle.writeFile(bytes);
         }

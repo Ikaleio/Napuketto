@@ -129,7 +129,7 @@ export interface HttpServerOptions extends ServerOptions {
     allowEmptyBody?: boolean;
     /** 等待普通 JSON 请求 respond 的超时（毫秒），超时回 504；非正数/缺省不启用，不适用于原始流式响应。 */
     timeoutMs?: number | undefined;
-    /** 请求体上限（字节，最大 64 MiB）；缺省 DEFAULT_MAX_BODY_BYTES。 */
+    /** 请求体上限（字节，最大 96 MiB）；缺省 DEFAULT_MAX_BODY_BYTES。 */
     bodyLimitBytes?: number | undefined;
     /** 同时连接数上限；缺省 128。 */
     maxConnections?: number | undefined;

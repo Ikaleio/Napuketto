@@ -18,5 +18,9 @@ export const MAX_FORWARD_NODES = 500;
 /** 批量文件操作的文件 id 上限（get_group_file_url / delete_group_file 等）。 */
 export const MAX_FILE_IDS = 100;
 
+/** 群文件明文上限；传输还需容纳 base64 与 JSON 元数据。 */
+export const MAX_GROUP_FILE_BYTES = 64 * 1024 * 1024;
+export const GROUP_FILE_REQUEST_BYTES = Math.ceil(MAX_GROUP_FILE_BYTES / 3) * 4 + 64 * 1024;
+
 /** 批量翻译的词条上限（translate_en2zh）。 */
 export const MAX_TRANSLATE_WORDS = 2000;

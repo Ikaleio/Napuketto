@@ -23,6 +23,7 @@ import {
 } from "@napuketto/network";
 import { BEARER_PREFIX, createTokenAuthorize } from "../framework/index.js";
 import type { AdapterLoggerLike } from "../internal/infra/log.js";
+import { GROUP_FILE_REQUEST_BYTES } from "./action/limits.js";
 import type { OB11Config } from "./helper/index.js";
 
 /** 正向 WS client 首连失败的后台重连参数（HTTP 上报无连接，不参与）。 */
@@ -133,6 +134,7 @@ function assembleHttpServers(
                 host: item.host,
                 port: item.port,
                 allowEmptyBody: true,
+                bodyLimitBytes: GROUP_FILE_REQUEST_BYTES,
             };
             const authorize = createTokenAuthorize(item.token ?? config.token, {
                 allowQueryToken: true,
@@ -185,6 +187,7 @@ function assembleWsServers(
                 host: item.host,
                 port: item.port,
                 heartbeat: { intervalMs: item.heartbeatInterval },
+                maxPayloadBytes: GROUP_FILE_REQUEST_BYTES,
             };
             const authorize = createTokenAuthorize(item.token ?? config.token, {
                 allowQueryToken: true,
@@ -261,6 +264,7 @@ function assembleWsReverses(
                 url: item.url,
                 headers,
                 heartbeat: { intervalMs: item.heartbeatInterval },
+                maxPayloadBytes: GROUP_FILE_REQUEST_BYTES,
                 reconnect,
                 rejectUnauthorized: item.rejectUnauthorized,
             };

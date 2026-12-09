@@ -22,6 +22,7 @@ export interface GroupFileItemInfo {
     fileId: string;
     fileName: string;
     fileSize: string;
+    fileModelId?: string;
     fileUuid?: string;
     parent?: string;
     parentFolderId?: string;
@@ -96,6 +97,8 @@ export interface RichMediaDownloadUpdate {
     filePath: string;
     fileErrCode: string;
     fileErrMsg: string;
+    fileModelId?: string;
+    commonFileInfo?: { fileModelId?: string; filePath?: string };
 }
 
 /** 富媒体服务。
@@ -105,6 +108,7 @@ export interface RichMediaDownloadUpdate {
  * 通过 `MsgService.addKernelMsgListener` 的 `onRichMediaDownloadComplete` 回调接收。
  */
 export interface NodeIKernelRichMediaService {
+    downloadFileForModelId?(peer: Peer, modelIds: string[], source: string): unknown;
     /** 合并转发浏览态没有数据库消息；原生下载需传完整元素及消息元数据。 */
     downloadRichMediaInVisit?(request: {
         downloadType: number;

@@ -16,6 +16,7 @@ import type {
     MsgListener,
     NodeIKernelRichMediaService,
     NodeIQQNTWrapperSession,
+    Peer,
     RawElement,
     RawMessage,
     SendMessageElement,
@@ -49,6 +50,7 @@ const ROOT_FOLDER = "/";
 const GROUP_FILE_QUERY_TIMEOUT = 10_000;
 const GROUP_FILE_UPLOAD_TIMEOUT = 300_000;
 const FORWARD_IMAGE_DOWNLOAD_TIMEOUT = 10_000;
+const GROUP_FILE_DOWNLOAD_TIMEOUT = 120_000;
 
 /** 群文件列表条目（fileInfo/folderInfo 取其一）。 */
 export interface GroupFileListItem {
@@ -202,12 +204,13 @@ export class RichMediaApi {
         groupCode: string,
         folderId: string,
         fileCount: number,
+        startIndex = START_INDEX_ROOT,
     ): Promise<GroupFileUpdate> {
         const params: GetFileListParam = {
             folderId,
             sortType: SORT_TYPE_TIME,
             fileCount,
-            startIndex: START_INDEX_ROOT,
+            startIndex,
             sortOrder: SORT_ORDER_DESC,
             showOnlinedocFolder: HIDE_ONLINEDOC_FOLDER,
         };
@@ -239,6 +242,80 @@ export class RichMediaApi {
                     throw kernelError("群文件列表回调缺少条目数组", "INVALID_STATE");
                 }
                 return page;
+            } finally {
+                off();
+            }
+        });
+    }
+
+    /** 按所在文件夹查找文件，并依据原生传输回执取本地路径。 */
+    async downloadGroupFile(
+        groupCode: string,
+        fileId: string,
+        folderId: string,
+        maxSize?: number,
+    ): Promise<{ path: string; name: string }> {
+        let start = START_INDEX_ROOT;
+        for (;;) {
+            const page = await this.readGroupFilePage(
+                groupCode,
+                folderId || ROOT_FOLDER,
+                DEFAULT_FILE_COUNT,
+                start,
+            );
+            const file = page.item.find((item) => item.fileInfo?.fileId === fileId)?.fileInfo;
+            if (file != null) {
+                if (maxSize !== undefined) {
+                    const size = /^\d+$/.test(file.fileSize) ? Number(file.fileSize) : NaN;
+                    if (!Number.isSafeInteger(size))
+                        throw kernelError("无法确认群文件大小", "INVALID_PARAM");
+                    if (size > maxSize) throw kernelError("群文件超过 max_size", "INVALID_PARAM");
+                }
+                if (!file.fileModelId) throw kernelError("QQ 未提供群文件下载标识", "NOT_FOUND");
+                const peer = { chatType: ChatType.GROUP, peerUid: groupCode, guildId: "" };
+                return {
+                    path: await this.downloadByModelId(peer, file.fileModelId),
+                    name: file.fileName,
+                };
+            }
+            if (page.isEnd || page.nextIndex <= start) {
+                throw kernelError(`群文件 ${fileId} 不在指定目录或不存在`, "NOT_FOUND");
+            }
+            start = page.nextIndex;
+        }
+    }
+
+    private async downloadByModelId(peer: Peer, modelId: string): Promise<string> {
+        const download = this.service.downloadFileForModelId;
+        if (download === undefined)
+            throw kernelError("QQNT 不支持按群文件标识下载", "INVALID_STATE");
+        return this.withFileEvents(async () => {
+            const event = Promise.withResolvers<RichMediaDownloadUpdate>();
+            const off = this.events.on("Msg/onRichMediaDownloadComplete", (update) => {
+                if ((update.commonFileInfo?.fileModelId || update.fileModelId) === modelId) {
+                    event.resolve(update);
+                }
+            });
+            try {
+                const update = await raceWithTimeout(
+                    Promise.all([
+                        event.promise,
+                        Promise.resolve(download.call(this.service, peer, [modelId], "")).then(
+                            (result) => {
+                                checkLooseResult("downloadFileForModelId", result);
+                            },
+                        ),
+                    ]).then(([result]) => result),
+                    GROUP_FILE_DOWNLOAD_TIMEOUT,
+                    () => {
+                        throw kernelError("等待群文件下载超时", "TIMEOUT");
+                    },
+                );
+                const path = update.filePath || update.commonFileInfo?.filePath;
+                if (update.fileErrCode !== "0" || !path) {
+                    throw kernelError(update.fileErrMsg || "QQ 未返回群文件下载路径", "NOT_FOUND");
+                }
+                return path;
             } finally {
                 off();
             }

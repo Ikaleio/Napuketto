@@ -5,10 +5,12 @@
  */
 import { errorMessage, isKernelError, kernelError } from "../infra/index.js";
 import { hasNullableNumberProp, hasNullableStringProp, isRecord } from "../infra/type-guards.js";
+import { type GroupNotice, readGroupNotices } from "./group-notices.js";
 import { TicketApi } from "./ticket.js";
 
 /** 群空间域名（Cookie 归属）。 */
 const QUN_DOMAIN = "qun.qq.com";
+const ANNOUNCE_URL = "https://web.qun.qq.com/cgi-bin/announce/";
 
 /** 精华消息页大小（分页拉取）。 */
 const ESSENCE_PAGE_LIMIT = 50;
@@ -129,6 +131,91 @@ export class WebApi {
             }
         }
         return out;
+    }
+
+    /** 群公告（包括发给新成员的 inst 记录）。 */
+    async getGroupNotices(groupCode: string): Promise<GroupNotice[]> {
+        return readGroupNotices(
+            await this.requestNotice("get_t_list", {
+                qid: groupCode,
+                ft: "23",
+                s: "-1",
+                n: "20",
+                ni: "1",
+                i: "1",
+                log_read: "1",
+                platform: "1",
+            }),
+        );
+    }
+
+    async sendGroupNotice(
+        groupCode: string,
+        content: string,
+        options: {
+            pinned: number;
+            type: number;
+            is_show_edit_card: number;
+            tip_window_type: number;
+            confirm_required: number;
+        },
+    ): Promise<string> {
+        const { pinned, type, ...settings } = options;
+        const result = await this.requestNotice("add_qun_notice", {
+            qid: groupCode,
+            text: content,
+            pinned: String(pinned),
+            type: String(type),
+            settings: JSON.stringify(settings),
+        });
+        const id = result["new_fid"];
+        if (typeof id !== "string" || id === "") throw kernelError("QQ 未返回公告 ID", "UNKNOWN");
+        return id;
+    }
+
+    async deleteGroupNotice(groupCode: string, noticeId: string): Promise<void> {
+        await this.requestNotice("del_feed", { fid: noticeId, qid: groupCode });
+    }
+
+    private async requestNotice(
+        path: "get_t_list" | "add_qun_notice" | "del_feed",
+        fields: Record<string, string>,
+    ): Promise<Record<string, unknown>> {
+        const { signal, cookie } = await this.createRequest(undefined);
+        const bkn = TicketApi.getBkn(cookie["skey"] || cookie["p_skey"] || "");
+        const params = new URLSearchParams({ ...fields, bkn });
+        const get = path === "get_t_list";
+        const result = await withQunErrors(signal, async () => {
+            const response = await fetch(`${ANNOUNCE_URL}${path}?${get ? params : `bkn=${bkn}`}`, {
+                signal,
+                headers: { Cookie: cookieToString(cookie), Referer: "https://web.qun.qq.com/" },
+                redirect: "error",
+                ...(get ? {} : { method: "POST", body: params }),
+            });
+            const text = await readQunText(response.body);
+            let json: unknown;
+            try {
+                json = JSON.parse(text);
+            } catch {
+                /* 非 JSON 错误页可用 HTTP 状态报告。 */
+            }
+            const code = isRecord(json) ? json["ec"] : undefined;
+            if (!response.ok || (code !== 0 && code !== "0")) {
+                const message = isRecord(json) && typeof json["em"] === "string" ? json["em"] : "";
+                throw kernelError(
+                    message ||
+                        (!response.ok
+                            ? `HTTP ${response.status}`
+                            : `公告请求失败 (ec=${String(code)})`),
+                    response.status === 403 || /权限|permission/i.test(message)
+                        ? "PERMISSION_DENIED"
+                        : "UNKNOWN",
+                );
+            }
+            return json;
+        });
+        if (!isRecord(result)) throw kernelError("公告接口响应不是 JSON 对象", "UNKNOWN");
+        return result;
     }
 
     /** 获取群荣誉信息（get_group_honor_info；type 0=全部）。 */
@@ -296,8 +383,7 @@ function checkQunCancellation(signal: AbortSignal | undefined): void {
 
 /** 请求 qun.qq.com 文本响应（非 2xx 取消正文并返回状态码）。 */
 async function fetchQunText(url: string, { cookie, signal }: QunRequest): Promise<QunTextResult> {
-    try {
-        checkQunCancellation(signal);
+    return withQunErrors(signal, async () => {
         const res = await fetch(url, {
             headers: { Cookie: cookieToString(cookie) },
             signal,
@@ -309,6 +395,13 @@ async function fetchQunText(url: string, { cookie, signal }: QunRequest): Promis
             return { ok: false, status: res.status };
         }
         return { ok: true, text: await readQunText(res.body) };
+    });
+}
+
+async function withQunErrors<T>(signal: AbortSignal, request: () => Promise<T>): Promise<T> {
+    try {
+        checkQunCancellation(signal);
+        return await request();
     } catch (err) {
         checkQunCancellation(signal);
         if (isKernelError(err)) throw err;

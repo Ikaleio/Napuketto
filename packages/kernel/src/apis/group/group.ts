@@ -32,7 +32,7 @@ import {
     getGroupAnnouncements,
     publishGroupAnnouncement,
 } from "./group-bulletin.js";
-import { setGroupEssence } from "./group-essence.js";
+import { type EssenceTarget, setGroupEssence } from "./group-essence.js";
 import {
     extractGroupDetail,
     extractMemberPage,
@@ -313,14 +313,14 @@ export class GroupApi {
         return this.membershipEvents.on("GroupMembership/quit", listener);
     }
 
-    /** 设置精华消息（msgId 经 msgService 取 msgSeq/msgRandom）。 */
-    async addGroupEssence(groupCode: string, msgId: string): Promise<void> {
-        await setGroupEssence(this.msgService, this.service, groupCode, msgId, true);
+    /** 设置精华消息（msgId 或现成的 msgSeq/msgRandom）。 */
+    async addGroupEssence(groupCode: string, target: EssenceTarget): Promise<void> {
+        await setGroupEssence(this.msgService, this.service, groupCode, target, true);
     }
 
     /** 取消精华消息。 */
-    async removeGroupEssence(groupCode: string, msgId: string): Promise<void> {
-        await setGroupEssence(this.msgService, this.service, groupCode, msgId, false);
+    async removeGroupEssence(groupCode: string, target: EssenceTarget): Promise<void> {
+        await setGroupEssence(this.msgService, this.service, groupCode, target, false);
     }
 
     /** 群公告列表（get_group_announcements）。 */

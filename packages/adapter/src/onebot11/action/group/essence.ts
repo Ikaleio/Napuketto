@@ -9,6 +9,7 @@
  */
 import {
     ChatType,
+    errorMessage,
     type GroupHonorWebInfo,
     kernelError,
     type Peer,
@@ -38,17 +39,60 @@ interface EssenceMsgInfo {
     content: OB11MessageSegment[];
 }
 
-/** set/delete 精华共用实现：message_id 反查 + 群聊校验 + 具体精华操作。 */
+const essenceTargetSchema = z.object({
+    message_id: z.union([z.number(), z.string()]).optional(),
+    group_id: positiveIdSchema.optional(),
+    msg_seq: positiveIdSchema.optional(),
+    msg_random: z.int().min(-0x80000000).max(0xffffffff).optional(),
+});
+
+/** set/delete 精华共用实现：群内消息句柄或 QQ 原生序号。 */
 async function operateEssence(
     api: OneBotApi,
-    messageId: number | string,
-    operate: (groupCode: string, msgId: string) => Promise<void>,
+    payload: z.output<typeof essenceTargetSchema>,
+    add: boolean,
 ): Promise<null> {
-    const { msgId, peer } = resolveMsgIdAndPeer(messageId, api.messageUnique);
-    if (peer.chatType !== ChatType.GROUP) {
-        throw kernelError("精华消息仅支持群聊消息", "INVALID_PARAM");
+    const operate = (
+        groupCode: string,
+        target: Parameters<OneBotApi["groupApi"]["addGroupEssence"]>[1],
+    ) =>
+        add
+            ? api.groupApi.addGroupEssence(groupCode, target)
+            : api.groupApi.removeGroupEssence(groupCode, target);
+    if (payload.message_id !== undefined) {
+        const { msgId, peer } = resolveMsgIdAndPeer(payload.message_id, api.messageUnique);
+        if (peer.chatType !== ChatType.GROUP)
+            throw kernelError("精华消息仅支持群聊消息", "INVALID_PARAM");
+        await operate(peer.peerUid, msgId);
+        return null;
     }
-    await operate(peer.peerUid, msgId);
+    const { group_id, msg_seq } = payload;
+    if (group_id === undefined || msg_seq === undefined) {
+        throw kernelError("需要 message_id 或 group_id 和 msg_seq", "INVALID_PARAM");
+    }
+    const groupCode = String(group_id);
+    let random = payload.msg_random;
+    if (random === undefined && !add) {
+        const items = await api.webApi.getEssenceMsgList(groupCode).catch((err: unknown) => {
+            api.logger?.debug(
+                { error: errorMessage(err) },
+                "ob11: 精华列表查询失败，按序号查找消息",
+            );
+            return undefined;
+        });
+        random = items?.find((item) => item.msg_seq === msg_seq)?.msg_random;
+    }
+    if (random === undefined) {
+        const msg = await api.msgApi.fetchSingleMsg(
+            { chatType: ChatType.GROUP, peerUid: groupCode },
+            String(msg_seq),
+        );
+        if (msg === undefined || Number(msg.msgSeq) !== msg_seq) {
+            throw kernelError(`消息序号 ${msg_seq} 不存在`, "NOT_FOUND");
+        }
+        random = Number(msg.msgRandom ?? 0);
+    }
+    await operate(groupCode, { msgSeq: msg_seq, msgRandom: random });
     return null;
 }
 
@@ -89,19 +133,13 @@ export function createGroupEssenceActions(api: OneBotApi): Ob11Action[] {
     return [
         defineOb11Action({
             name: "set_essence_msg",
-            schema: z.object({ message_id: z.union([z.number(), z.string()]) }),
-            handle: (payload) =>
-                operateEssence(api, payload.message_id, (groupCode, msgId) =>
-                    api.groupApi.addGroupEssence(groupCode, msgId),
-                ),
+            schema: essenceTargetSchema,
+            handle: (payload) => operateEssence(api, payload, true),
         }),
         defineOb11Action({
             name: "delete_essence_msg",
-            schema: z.object({ message_id: z.union([z.number(), z.string()]) }),
-            handle: (payload) =>
-                operateEssence(api, payload.message_id, (groupCode, msgId) =>
-                    api.groupApi.removeGroupEssence(groupCode, msgId),
-                ),
+            schema: essenceTargetSchema,
+            handle: (payload) => operateEssence(api, payload, false),
         }),
         defineOb11Action({
             name: "get_essence_msg_list",

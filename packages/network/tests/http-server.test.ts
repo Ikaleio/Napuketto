@@ -261,8 +261,8 @@ describe("HttpServer", () => {
         },
     );
 
-    it("超过 64 MiB 的配置回退到默认请求体上限", async () => {
-        const { base } = await start(undefined, { bodyLimitBytes: 64 * 1024 * 1024 + 1 });
+    it("过大的配置回退到默认请求体上限", async () => {
+        const { base } = await start(undefined, { bodyLimitBytes: 2 ** 31 });
         const res = await fetch(`${base}/`, {
             method: "POST",
             headers: jsonHeaders,

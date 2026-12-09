@@ -91,7 +91,13 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 
 `upload_group_file` 回查目标群目录后才返回群文件 ID。若传输完成但目录中未找到文件，动作返回失败。
 `upload_private_file` 发送 `qfile.qq.com` 闪传分享卡片，返回闪传文件集 ID。
-两个动作的 `file` 均接受本地路径与 `file://`。
+两个动作的 `file` 均接受本地路径与 `file://`。`upload_group_file` 还接受 `base64://`，解码前须提供
+`name`，解码后不得超过 64 MiB。`download_group_file` 接受 `group_id`、`file_id`、可选的 `folder_id`（默认根目录）
+和 `max_size`（字节），返回 `file`（本地媒体导出路径）、`file_name`、`file_size`。
+
+`_get_group_notice` 按发布时间倒序返回群公告，正文为解码后的纯文本。`_send_group_notice` 发送纯文本并返回
+`notice_id`；`_del_group_notice` 按该 ID 删除。两者均需要群内相应权限。
+`set_essence_msg` / `delete_essence_msg` 除 `message_id` 外也支持 `group_id` + `msg_seq`，可选 `msg_random`。
 
 `group_poke` 接受 `group_id` 和 `user_id`，`friend_poke` 只需 `user_id`。
 `send_poke` 有 `group_id` 时戳群成员，否则戳好友。ID 接受正整数或十进制数字字符串，成功返回 `data: {}`。

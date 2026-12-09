@@ -42,6 +42,7 @@ export type ActionResult<T> =
           retcode: number;
           data: null;
           message: string;
+          wording?: string;
           echo?: unknown;
       };
 
@@ -91,6 +92,7 @@ export function defineOb11Action<TPayload, TReturn>(spec: {
     name: string;
     schema: ZodType<TPayload>;
     handle: (payload: TPayload) => Promise<TReturn>;
+    failureWording?: boolean;
 }): Ob11Action<TPayload, TReturn> {
     const run = async (
         payload: unknown,
@@ -108,7 +110,13 @@ export function defineOb11Action<TPayload, TReturn>(spec: {
         );
         const result: ActionResult<TReturn> = outcome.ok
             ? { retcode: 0, status: "ok", data: outcome.data, message: "" }
-            : { retcode: outcome.retcode, status: "failed", data: null, message: outcome.message };
+            : {
+                  retcode: outcome.retcode,
+                  status: "failed",
+                  data: null,
+                  message: outcome.message,
+                  ...(spec.failureWording ? { wording: outcome.message } : {}),
+              };
         if (echo !== undefined) {
             result.echo = echo;
         }

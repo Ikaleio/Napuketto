@@ -6,26 +6,27 @@ import type { NodeIKernelGroupService, NodeIKernelMsgService } from "../../types
 import { ChatType } from "../../types/index.js";
 import { checkLooseResult, unwrap } from "../result.js";
 
+export type EssenceTarget = string | { msgSeq: number; msgRandom: number };
+
 /** 设置/取消精华消息（add=true 设置，false 取消）。 */
 export async function setGroupEssence(
     msgService: NodeIKernelMsgService,
     groupService: NodeIKernelGroupService,
     groupCode: string,
-    msgId: string,
+    target: EssenceTarget,
     add: boolean,
 ): Promise<void> {
-    const peer = { chatType: ChatType.GROUP, peerUid: groupCode };
-    const raw = await msgService.getMsgsByMsgId(peer, [msgId]);
-    unwrap("getMsgsByMsgId", raw.result, raw.errMsg);
-    const msg = raw.msgList?.[0];
-    if (msg === undefined) {
-        throw kernelError(`消息 ${msgId} 不存在`, "NOT_FOUND");
+    if (typeof target === "string") {
+        const raw = await msgService.getMsgsByMsgId(
+            { chatType: ChatType.GROUP, peerUid: groupCode },
+            [target],
+        );
+        unwrap("getMsgsByMsgId", raw.result, raw.errMsg);
+        const msg = raw.msgList?.[0];
+        if (msg === undefined) throw kernelError(`消息 ${target} 不存在`, "NOT_FOUND");
+        target = { msgRandom: Number(msg.msgRandom ?? 0), msgSeq: Number(msg.msgSeq) };
     }
-    const param = {
-        groupCode,
-        msgRandom: Number(msg.msgRandom ?? 0),
-        msgSeq: Number(msg.msgSeq),
-    };
+    const param = { groupCode, ...target };
     let label = "removeGroupEssence";
     let res: unknown;
     if (add) {

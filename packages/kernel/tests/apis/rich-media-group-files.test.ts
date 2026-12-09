@@ -10,6 +10,7 @@ import {
 } from "../../src/types/index.js";
 import type {
     GroupFileUpdate,
+    RichMediaDownloadUpdate,
     RichMediaUploadUpdate,
 } from "../../src/types/services/richmedia-service.js";
 
@@ -69,6 +70,13 @@ function fileApi(
                 }
             }
         },
+        emitDownload(update: RichMediaDownloadUpdate) {
+            for (const listener of listeners.values()) {
+                if (hasFunctionProp(listener, "onRichMediaDownloadComplete")) {
+                    listener.onRichMediaDownloadComplete(update);
+                }
+            }
+        },
         emitTransfer(update: RichMediaUploadUpdate) {
             for (const listener of listeners.values()) {
                 if (hasFunctionProp(listener, "onRichMediaUploadComplete")) {
@@ -78,6 +86,54 @@ function fileApi(
         },
     };
 }
+
+it("按文件夹分页查找，先校验文件大小，再按模型 ID 等待原生下载", async () => {
+    const nativeCalls: unknown[] = [];
+    const harness = fileApi({
+        getGroupFileList(code, params) {
+            expect([code, params.folderId]).toEqual(["100", "folder"]);
+            const { startIndex } = params;
+            harness.emitPage(
+                startIndex === 0
+                    ? { ...page(1), isEnd: false, nextIndex: 50 }
+                    : page(2, [
+                          {
+                              fileInfo: { ...fileInfo, fileModelId: "matching-model" },
+                              folderInfo: null,
+                          },
+                      ]),
+            );
+            return startIndex === 0 ? 1 : 2;
+        },
+        async downloadFileForModelId(...args) {
+            nativeCalls.push(args);
+            for (const [fileModelId, filePath] of [
+                ["unrelated", "/wrong"],
+                ["matching-model", "/right"],
+            ] as const) {
+                harness.emitDownload({
+                    msgId: "",
+                    msgElementId: "",
+                    filePath,
+                    fileErrCode: "0",
+                    fileErrMsg: "",
+                    commonFileInfo: { fileModelId },
+                });
+            }
+        },
+    });
+    await expect(
+        harness.api.downloadGroupFile("100", "file-id", "folder", 39),
+    ).rejects.toMatchObject({ code: "INVALID_PARAM" });
+    expect(nativeCalls).toEqual([]);
+    expect(await harness.api.downloadGroupFile("100", "file-id", "folder", 40)).toEqual({
+        path: "/right",
+        name: "report.txt",
+    });
+    expect(nativeCalls).toEqual([
+        [{ chatType: ChatType.GROUP, peerUid: "100", guildId: "" }, ["matching-model"], ""],
+    ]);
+});
 
 afterEach(() => {
     vi.useRealTimers();

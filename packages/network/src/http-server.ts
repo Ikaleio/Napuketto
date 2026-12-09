@@ -27,7 +27,7 @@ import {
 } from "./types.js";
 import { wsPayloadLimit } from "./ws-flow.js";
 
-const MAX_BODY_BYTES = 64 * 1024 * 1024;
+const MAX_BODY_BYTES = 96 * 1024 * 1024;
 const MAX_HTTP_OPTION = 2_147_483_647;
 const DEFAULT_MAX_CONNECTIONS = 128;
 const DEFAULT_HEADERS_TIMEOUT_MS = 10_000;

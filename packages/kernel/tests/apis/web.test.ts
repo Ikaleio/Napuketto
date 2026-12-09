@@ -27,7 +27,9 @@ async function serve(handler: RequestListener) {
     if (!addr || typeof addr === "string") throw new Error("未取得环回端口");
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
         const url = new URL(String(input));
-        expect(url.host).toBe("qun.qq.com");
+        expect(url.host).toBe(
+            url.pathname.startsWith("/cgi-bin/announce/") ? "web.qun.qq.com" : "qun.qq.com",
+        );
         return nativeFetch(`http://127.0.0.1:${addr.port}${url.pathname}${url.search}`, init);
     });
     const api = new WebApi({
@@ -40,6 +42,128 @@ async function serve(handler: RequestListener) {
 }
 
 describe("群空间 WebApi HTTP 生命周期", () => {
+    it("合并 feeds 与 inst，恢复置顶及图片元数据，实体恰好解码一次", async () => {
+        const { api } = await serve((req, res) => {
+            const url = new URL(req.url ?? "/", "http://localhost");
+            expect(Object.fromEntries(url.searchParams)).toEqual({
+                qid: "123",
+                ft: "23",
+                s: "-1",
+                n: "20",
+                ni: "1",
+                i: "1",
+                log_read: "1",
+                platform: "1",
+                bkn: TicketApi.getBkn("test-skey"),
+            });
+            res.end(
+                JSON.stringify({
+                    ec: 0,
+                    feeds: [
+                        {
+                            fid: "feed",
+                            u: "1234",
+                            pubt: 17,
+                            msg: {
+                                text: "&#10;&#13;&nbsp;&amp;&lt;&gt;&quot;&#39;&#x1F600;&amp;lt;",
+                                pics: [{ id: "pic", w: "12", h: "40" }],
+                            },
+                        },
+                    ],
+                    inst: [
+                        {
+                            fid: "feed",
+                            settings: { inst_no_pinned: 0, confirm_required: 1 },
+                            read_num: "3",
+                        },
+                        {
+                            fid: "newer",
+                            msg: { text: "普通公告" },
+                            u: 22,
+                            pubt: 18,
+                            settings: { inst_no_pinned: 1 },
+                        },
+                    ],
+                }),
+            );
+        });
+        const image = [
+            { id: "pic", width: 12, height: 40, url: "https://gdynamic.qpic.cn/gdynamic/pic/628" },
+        ];
+        expect(await api.getGroupNotices("123")).toEqual([
+            {
+                notice_id: "newer",
+                sender_id: 22,
+                publish_time: 18,
+                message: { text: "普通公告", image: [], images: [] },
+                pinned: false,
+                confirm_required: false,
+            },
+            {
+                notice_id: "feed",
+                sender_id: 1234,
+                publish_time: 17,
+                message: { text: "\n\r\u00a0&<>\"'😀&lt;", image, images: image },
+                pinned: true,
+                confirm_required: true,
+                read_num: 3,
+            },
+        ]);
+    });
+
+    it("提交公告表单，使用 new_fid，保留 QQ 非 2xx 与 ec 的原始消息", async () => {
+        const bkn = TicketApi.getBkn("test-skey");
+        const { api } = await serve((req, res) => {
+            const url = new URL(req.url ?? "/", "http://localhost");
+            expect(req.method).toBe("POST");
+            expect(url.searchParams.get("bkn")).toBe(bkn);
+            expect(req.headers.cookie).toBe("skey=test-skey; p_skey=test-cookie");
+            req.setEncoding("utf8");
+            let text = "";
+            req.on("data", (chunk: string) => {
+                text += chunk;
+            });
+            req.on("end", () => {
+                const form = Object.fromEntries(new URLSearchParams(text));
+                if (url.pathname.endsWith("add_qun_notice")) {
+                    expect(form).toEqual({
+                        qid: "123",
+                        bkn,
+                        text: "A & B\n<reply>",
+                        pinned: "1",
+                        type: "1",
+                        settings:
+                            '{"is_show_edit_card":0,"tip_window_type":1,"confirm_required":1}',
+                    });
+                    res.end('{"ec":0,"new_fid":"new-feed"}');
+                    return;
+                }
+                expect(url.pathname.endsWith("del_feed")).toBe(true);
+                expect(form).toEqual({ bkn, fid: expect.any(String), qid: "123" });
+                if (form["fid"] === "new-feed") res.end('{"ec":0}');
+                else if (form["fid"] === "wrong-group") res.end('{"ec":5,"em":"您没有操作权限"}');
+                else res.writeHead(403).end('{"ec":9,"em":"不是群管理员"}');
+            });
+        });
+        expect(
+            await api.sendGroupNotice("123", "A & B\n<reply>", {
+                pinned: 1,
+                type: 1,
+                is_show_edit_card: 0,
+                tip_window_type: 1,
+                confirm_required: 1,
+            }),
+        ).toBe("new-feed");
+        await api.deleteGroupNotice("123", "new-feed");
+        await expect(api.deleteGroupNotice("123", "wrong-group")).rejects.toMatchObject({
+            code: "PERMISSION_DENIED",
+            message: "您没有操作权限",
+        });
+        await expect(api.deleteGroupNotice("123", "absent")).rejects.toMatchObject({
+            code: "PERMISSION_DENIED",
+            message: "不是群管理员",
+        });
+    });
     it("按原 Cookie、bkn、参数解析两页精华及荣誉 HTML", async () => {
         const item = { msg_seq: 1, msg_content: [{ text: "测试" }] };
         const pages: string[] = [];
