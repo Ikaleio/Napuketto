@@ -47,18 +47,49 @@ function canonicalAt(target: string, display: string | undefined): CanonicalElem
     return el;
 }
 
-/** canonical 媒体元素（image/voice/video，url 可选；分支内收窄，无需断言）。 */
-function canonicalMedia(
-    type: "image" | "voice",
-    path: string,
-    url: string | undefined,
-): CanonicalElement {
-    switch (type) {
-        case "image":
-            return url === undefined ? { type: "image", path } : { type: "image", path, url };
-        case "voice":
-            return url === undefined ? { type: "voice", path } : { type: "voice", path, url };
+type ImageSegmentData = Extract<OB11MessageSegment, { type: "image" }>["data"];
+type CanonicalImage = Extract<CanonicalElement, { type: "image" }>;
+
+/** OB11 image 段 data：收藏表情等非 0 `subType` 才带 `sub_type` / `summary`（NapCat 同款）。 */
+function imageData(el: CanonicalImage): ImageSegmentData {
+    const data: ImageSegmentData = mediaData(el.path || el.fileKey || "", el.url);
+    if (el.subType !== undefined && el.subType !== 0) {
+        data.sub_type = el.subType;
+        if (el.summary !== undefined) {
+            data.summary = el.summary;
+        }
     }
+    return data;
+}
+
+/** OB11 `sub_type` → 非负整数（客户端常发数字串，一并容忍）；非法值为 undefined。 */
+function parseImageSubType(value: unknown): number | undefined {
+    const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+    return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+/**
+ * OB11 image 段 → canonical image：`sub_type` 非 0 时带上 subType 与非空 summary。
+ * CQ 码路径不经段守卫，非法 `sub_type` 按普通图片处理（与 CQ 参数缺失兜底一致）。
+ */
+function canonicalImage(data: ImageSegmentData): CanonicalElement {
+    const el: CanonicalImage = { type: "image", path: data.file };
+    if (data.url !== undefined) {
+        el.url = data.url;
+    }
+    const subType = parseImageSubType(data.sub_type);
+    if (subType !== undefined && subType !== 0) {
+        el.subType = subType;
+        if (data.summary !== undefined && data.summary !== "") {
+            el.summary = data.summary;
+        }
+    }
+    return el;
+}
+
+/** canonical voice 元素（url 可选）。 */
+function canonicalVoice(path: string, url: string | undefined): CanonicalElement {
+    return url === undefined ? { type: "voice", path } : { type: "voice", path, url };
 }
 
 /** canonical json/xml 的 raw → OB11 data 字符串（字符串原样，对象序列化）。 */
@@ -105,6 +136,13 @@ export function isOB11MessageSegment(val: unknown): val is OB11MessageSegment {
         case "face":
             return isStringOrNumber(data["id"]);
         case "image":
+            return (
+                hasStringProp(data, "file") &&
+                hasOptionalStringProp(data, "url") &&
+                (data["sub_type"] === undefined ||
+                    parseImageSubType(data["sub_type"]) !== undefined) &&
+                hasOptionalStringProp(data, "summary")
+            );
         case "record":
             return hasStringProp(data, "file") && hasOptionalStringProp(data, "url");
         case "video":
@@ -149,7 +187,7 @@ export function canonicalToSegment(el: CanonicalElement): OB11MessageSegment | n
         case "at":
             return { type: "at", data: atData(el.target, el.display) };
         case "image":
-            return { type: "image", data: mediaData(el.path || el.fileKey || "", el.url) };
+            return { type: "image", data: imageData(el) };
         case "face":
             return { type: "face", data: { id: el.id } };
         case "voice":
@@ -190,9 +228,9 @@ export function segmentToCanonical(seg: OB11MessageSegment): CanonicalElement | 
         case "face":
             return { type: "face", id: String(seg.data.id) };
         case "image":
-            return canonicalMedia("image", seg.data.file, seg.data.url);
+            return canonicalImage(seg.data);
         case "record":
-            return canonicalMedia("voice", seg.data.file, seg.data.url);
+            return canonicalVoice(seg.data.file, seg.data.url);
         case "video":
             return {
                 type: "video",
@@ -230,7 +268,11 @@ const CQ_SEGMENT_BUILDERS = new Map<string, CqSegmentBuilder>([
         "image",
         (params) => ({
             type: "image",
-            data: mediaData(params["file"] ?? "", params["url"]),
+            data: {
+                ...mediaData(params["file"] ?? "", params["url"]),
+                ...(params["sub_type"] === undefined ? {} : { sub_type: params["sub_type"] }),
+                ...(params["summary"] === undefined ? {} : { summary: params["summary"] }),
+            },
         }),
     ],
     [

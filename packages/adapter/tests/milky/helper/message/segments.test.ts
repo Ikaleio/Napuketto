@@ -122,6 +122,15 @@ describe("canonicalToIncomingSegments：reply / 媒体 / 文件", () => {
         expect(out[1]?.data).toMatchObject({ resource_id: "http://x/b.png" });
     });
 
+    it("image：subType 1 → sub_type sticker + 原生 summary；其余 subType 仍为 normal", () => {
+        const out = canonicalToIncomingSegments([
+            { type: "image", path: "/s.gif", subType: 1, summary: "[动画表情]" },
+            { type: "image", path: "/x.png", subType: 7 },
+        ]);
+        expect(out[0]?.data).toMatchObject({ sub_type: "sticker", summary: "[动画表情]" });
+        expect(out[1]?.data).toMatchObject({ sub_type: "normal", summary: "" });
+    });
+
     it("voice：durationMs 取整秒；缺省 0", () => {
         const out = canonicalToIncomingSegments([
             { type: "voice", path: "/v.slk", durationMs: 4570, url: "http://x/v" },
@@ -444,6 +453,26 @@ describe("outgoingSegmentsToCanonical：发送方向全类", () => {
         expect(elements[1]).toEqual({ type: "voice", path: "base64://AAAA" });
         expect(elements[2]).toEqual({ type: "video", path: "http://x/v.mp4" });
         expect(elements[3]).toEqual({ type: "image", path: "/local/b.png" });
+    });
+
+    it("image sub_type sticker → canonical subType 1（summary 可选）；normal / null 不带", () => {
+        const { elements } = outgoingSegmentsToCanonical([
+            { type: "image", data: { uri: "/s.gif", sub_type: "sticker", summary: "[喵]" } },
+            { type: "image", data: { uri: "/s.gif", sub_type: "sticker", summary: null } },
+            { type: "image", data: { uri: "/a.png", sub_type: "normal", summary: "[图片]" } },
+            { type: "image", data: { uri: "/a.png", sub_type: null } },
+        ]);
+        expect(elements).toEqual([
+            { type: "image", path: "/s.gif", subType: 1, summary: "[喵]" },
+            { type: "image", path: "/s.gif", subType: 1 },
+            { type: "image", path: "/a.png" },
+            { type: "image", path: "/a.png" },
+        ]);
+        expect(() =>
+            outgoingSegmentsToCanonical([
+                { type: "image", data: { uri: "/a.png", sub_type: "gif" } },
+            ]),
+        ).toThrow(expect.objectContaining({ code: "INVALID_PARAM" }));
     });
 
     it("light_app → json canonical（raw 载荷原样）", () => {

@@ -21,6 +21,8 @@ import { probeImageMetaFallback, resolvePicType } from "./image-meta.js";
 import {
     PIC_FALLBACK_SIZE,
     PIC_ORIGINAL,
+    PIC_STICKER_SUB_TYPE,
+    PIC_STICKER_SUMMARY,
     PIC_SUB_TYPE,
     PIC_THUMB_FILE_SIZE,
     PTT_AI_VOICE_TYPE,
@@ -222,6 +224,9 @@ export class MediaPreparer {
             picHeight = height ?? probed.height;
             picMime = mime ?? probed.mime;
         }
+        const picSubType = el.subType ?? PIC_SUB_TYPE;
+        const summary =
+            el.summary ?? (picSubType === PIC_STICKER_SUB_TYPE ? PIC_STICKER_SUMMARY : "");
         return {
             elementType: ElementType.PIC,
             elementId: "",
@@ -234,11 +239,11 @@ export class MediaPreparer {
                 sourcePath: relPath,
                 original: PIC_ORIGINAL,
                 picType: resolvePicType(picMime, el.path),
-                picSubType: PIC_SUB_TYPE,
+                picSubType,
                 fileUuid: "",
                 fileSubId: "",
                 thumbFileSize: PIC_THUMB_FILE_SIZE,
-                summary: "",
+                summary,
             },
         };
     }

@@ -60,6 +60,29 @@ describe("canonicalToSegment", () => {
         });
     });
 
+    it("image 收藏表情 → sub_type + summary；subType 缺省时形状不变", () => {
+        expect(
+            canonicalToSegment({
+                type: "image",
+                path: "/s.gif",
+                url: "http://x/s.gif",
+                subType: 1,
+                summary: "[动画表情]",
+            }),
+        ).toEqual({
+            type: "image",
+            data: { file: "/s.gif", url: "http://x/s.gif", sub_type: 1, summary: "[动画表情]" },
+        });
+        expect(canonicalToSegment({ type: "image", path: "/s.gif", subType: 1 })).toEqual({
+            type: "image",
+            data: { file: "/s.gif", sub_type: 1 },
+        });
+        expect(canonicalToSegment({ type: "image", path: "/a.png", summary: "[图片]" })).toEqual({
+            type: "image",
+            data: { file: "/a.png" },
+        });
+    });
+
     it("face/reply/forward → 对应段", () => {
         expect(canonicalToSegment({ type: "face", id: "1" })).toEqual({
             type: "face",
@@ -222,6 +245,38 @@ describe("parseOB11MessageSegments（入站段守卫）", () => {
         );
     });
 
+    it("image sub_type（数字或数字串）→ canonical subType；0 / 缺省按普通图，非法值拒绝", () => {
+        const [num, str, normal] = parseOB11MessageSegments([
+            { type: "image", data: { file: "/s.gif", sub_type: 1 } },
+            { type: "image", data: { file: "/s.gif", sub_type: "1", summary: "[喵]" } },
+            { type: "image", data: { file: "/a.png", sub_type: 0, summary: "[图片]" } },
+        ]);
+        expect(num && segmentToCanonical(num)).toEqual({
+            type: "image",
+            path: "/s.gif",
+            subType: 1,
+        });
+        expect(str && segmentToCanonical(str)).toEqual({
+            type: "image",
+            path: "/s.gif",
+            subType: 1,
+            summary: "[喵]",
+        });
+        expect(normal && segmentToCanonical(normal)).toEqual({ type: "image", path: "/a.png" });
+        for (const sub_type of ["abc", -1, 1.5, null]) {
+            expect(
+                codeOf(() =>
+                    parseOB11MessageSegments([{ type: "image", data: { file: "/a", sub_type } }]),
+                ),
+            ).toBe("INVALID_PARAM");
+        }
+        expect(
+            codeOf(() =>
+                parseOB11MessageSegments([{ type: "image", data: { file: "/a", summary: 1 } }]),
+            ),
+        ).toBe("INVALID_PARAM");
+    });
+
     it("数值型 id（OB11 允许）容忍，并在转换时归一为字符串", () => {
         /** 取唯一解析结果（缺失即测试前置断言失败）。 */
         function single(raw: unknown[]): OB11MessageSegment {
@@ -268,6 +323,32 @@ describe("cqCodeToSegment", () => {
             type: "reply",
             data: { id: "m1" },
         });
+    });
+
+    it("image 收藏表情 sub_type / summary 往返 CQ 码，canonical 带 subType", () => {
+        const sticker: OB11MessageSegment = {
+            type: "image",
+            data: { file: "/s.gif", sub_type: 1, summary: "[动画表情]" },
+        };
+        expect(segmentsToCqMessage([sticker])).toBe(
+            "[CQ:image,file=/s.gif,sub_type=1,summary=&#91;动画表情&#93;]",
+        );
+        const parsed = cqCodeToSegment({
+            type: "image",
+            params: { file: "/s.gif", sub_type: "1", summary: "[动画表情]" },
+        });
+        expect(parsed).toEqual({
+            type: "image",
+            data: { file: "/s.gif", sub_type: "1", summary: "[动画表情]" },
+        });
+        expect(parsed && segmentToCanonical(parsed)).toEqual({
+            type: "image",
+            path: "/s.gif",
+            subType: 1,
+            summary: "[动画表情]",
+        });
+        const invalid = cqCodeToSegment({ type: "image", params: { file: "/a", sub_type: "x" } });
+        expect(invalid && segmentToCanonical(invalid)).toEqual({ type: "image", path: "/a" });
     });
 
     it("未知 CQ 类型 → text 段保留原文", () => {

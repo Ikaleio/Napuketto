@@ -176,3 +176,41 @@ describe("MediaPreparer 语音时长精确解析", () => {
         });
     });
 });
+
+describe("MediaPreparer 图片 picSubType / summary", () => {
+    async function preparePic(el: { subType?: number; summary?: string } = {}) {
+        const root = createTempDir("napuketto-pic-sub-");
+        const src = join(root, "sticker.png");
+        writeFileSync(src, "png");
+        const service = {
+            getRichMediaFilePathForGuild(req: { fileName: string }) {
+                return join(root, "nt_data", "Pic", req.fileName);
+            },
+        } as unknown as NodeIKernelMsgService;
+        const util = {
+            copyFile() {
+                // 只断言 picElement 字段装配，不依赖原生复制
+            },
+        };
+        const preparer = new MediaPreparer(service, util, [root]);
+        const [prepared] = await preparer.prepareSendElements([
+            { type: "image", path: src, size: { width: 1, height: 1 }, mime: "image/png", ...el },
+        ]);
+        return prepared?.picElement;
+    }
+
+    it("普通图片：picSubType 0 + 空 summary", async () => {
+        expect(await preparePic()).toMatchObject({ picSubType: 0, summary: "" });
+    });
+
+    it("收藏表情：subType 1 缺 summary → 默认 [动画表情]；给定 summary 原样发送", async () => {
+        expect(await preparePic({ subType: 1 })).toMatchObject({
+            picSubType: 1,
+            summary: "[动画表情]",
+        });
+        expect(await preparePic({ subType: 1, summary: "[喵]" })).toMatchObject({
+            picSubType: 1,
+            summary: "[喵]",
+        });
+    });
+});

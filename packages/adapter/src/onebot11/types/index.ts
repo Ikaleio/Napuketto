@@ -17,7 +17,11 @@ export type OB11MessageSegment =
     | { type: "text"; data: { text: string } }
     | { type: "at"; data: { qq: string; name?: string } }
     | { type: "face"; data: { id: string } }
-    | { type: "image"; data: { file: string; url?: string } }
+    | {
+          type: "image";
+          /** `sub_type` 非 0 = QQ 原生 picSubType（`1` 收藏表情）；发送容忍数字串。 */
+          data: { file: string; url?: string; sub_type?: number | string; summary?: string };
+      }
     | { type: "record"; data: { file: string; url?: string } }
     | { type: "video"; data: { file: string; url?: string; thumb?: string } }
     | { type: "file"; data: { file: string } }

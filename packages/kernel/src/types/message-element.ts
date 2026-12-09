@@ -18,6 +18,10 @@ export type CanonicalElement =
           size?: { width: number; height: number };
           /** 图片 MIME（如 image/png；缺省时 kernel 按扩展名/文件头推断 picType）。 */
           mime?: string;
+          /** 原生 `picSubType`（非 0 才出现；`1` = 收藏表情）。 */
+          subType?: number;
+          /** 原生 `summary`（如 `[动画表情]`；空串不出现）。 */
+          summary?: string;
       }
     | { type: "face"; id: string }
     | { type: "voice"; path: string; durationMs?: number; url?: string }

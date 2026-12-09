@@ -151,6 +151,29 @@ describe("toCanonicalElements", () => {
         ).toEqual([{ type: "image", path: "" }]);
     });
 
+    it("PIC 收藏表情：非 0 picSubType 与非空 summary 进 canonical；普通图（0 / 空串）不带", () => {
+        expect(
+            toCanonicalElements(
+                makeMsg([
+                    {
+                        elementType: ElementType.PIC,
+                        picElement: { picPath: realPicPath, picSubType: 1, summary: "[动画表情]" },
+                    },
+                ]),
+            ),
+        ).toEqual([{ type: "image", path: realPicPath, subType: 1, summary: "[动画表情]" }]);
+        expect(
+            toCanonicalElements(
+                makeMsg([
+                    {
+                        elementType: ElementType.PIC,
+                        picElement: { picPath: realPicPath, picSubType: 0, summary: "" },
+                    },
+                ]),
+            ),
+        ).toEqual([{ type: "image", path: realPicPath }]);
+    });
+
     it("PIC 无 path 无 url → path 空", () => {
         expect(toCanonicalElements(makeMsg([{ elementType: ElementType.PIC }]))).toEqual([
             { type: "image", path: "" },

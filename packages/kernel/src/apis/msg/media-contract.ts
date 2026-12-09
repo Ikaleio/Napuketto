@@ -4,8 +4,11 @@
  * 按 MIME/扩展名映射，不在此硬编码。
  */
 
-/** PIC 元素发送契约值。 */
+/** PIC 元素发送契约值（canonical 未给 `subType` 时按普通图片发送）。 */
 export const PIC_SUB_TYPE = 0;
+/** `picSubType` 收藏表情值，及其未给 summary 时的默认文案（QQ 客户端发收藏表情同款）。 */
+export const PIC_STICKER_SUB_TYPE = 1;
+export const PIC_STICKER_SUMMARY = "[动画表情]";
 export const PIC_ORIGINAL = true;
 export const PIC_THUMB_FILE_SIZE = 0;
 /** 无法探测出正整数宽高时的占位值（不是有效尺寸，仅满足发送契约字段）。 */

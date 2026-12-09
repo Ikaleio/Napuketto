@@ -70,6 +70,9 @@ export function canonicalToIncomingSegments(
     return out;
 }
 
+/** QQ 原生 picSubType：`1` = 收藏表情（Milky `sub_type: "sticker"`）。 */
+const MILKY_STICKER_PIC_SUB_TYPE = 1;
+
 /** canonical image → image 段（resource_id = 本地路径优先，url 兜底）。 */
 function imageToIncoming(el: Extract<CanonicalElement, { type: "image" }>): IncomingSegment {
     return {
@@ -79,8 +82,8 @@ function imageToIncoming(el: Extract<CanonicalElement, { type: "image" }>): Inco
             temp_url: el.url ?? "",
             width: el.size?.width ?? 0,
             height: el.size?.height ?? 0,
-            summary: "",
-            sub_type: "normal",
+            summary: el.summary ?? "",
+            sub_type: el.subType === MILKY_STICKER_PIC_SUB_TYPE ? "sticker" : "normal",
         },
     };
 }
@@ -468,7 +471,32 @@ function mediaSegment(
     if (type === "record") {
         return { element: { type: "voice", path } };
     }
-    return { element: { type: type === "image" ? "image" : "video", path } };
+    if (type === "video") {
+        return { element: { type: "video", path } };
+    }
+    return { element: imageElement(path, data) };
+}
+
+/** image 段可选 sub_type / summary（null 等同缺省）→ canonical image；sticker 才带 summary。 */
+function imageElement(path: string, data: Record<string, unknown>): CanonicalElement {
+    const subType = data["sub_type"] ?? "normal";
+    const summary = data["summary"] ?? undefined;
+    if ((subType !== "normal" && subType !== "sticker") || !isOptionalString(summary)) {
+        return invalidSegment("image");
+    }
+    if (subType === "normal") {
+        return { type: "image", path };
+    }
+    return {
+        type: "image",
+        path,
+        subType: MILKY_STICKER_PIC_SUB_TYPE,
+        ...(summary === undefined || summary === "" ? {} : { summary }),
+    };
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+    return value === undefined || typeof value === "string";
 }
 
 /** 单段分派（可辨识联合 switch）：已知类型逐项守卫，未知段跳过（规范兼容性要求）。 */

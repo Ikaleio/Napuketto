@@ -184,11 +184,17 @@ function picToCanonical(pic: PicElement | null | undefined): CanonicalElement {
     const url = firstNonEmpty(pic.picUrl);
     const path = picLocalCandidates(pic).find((candidate) => existsSync(candidate)) ?? url ?? "";
     const fileKey = firstNonEmpty(pic.fileName, pic.md5HexStr, pic.md5, pic.fileUuid);
+    const subType = pic.picSubType;
+    const summary = emptyToUndefined(pic.summary);
     return {
         type: "image",
         path,
         ...(url === undefined ? {} : { url }),
         ...(fileKey === undefined ? {} : { fileKey }),
+        ...(typeof subType === "number" && Number.isInteger(subType) && subType !== 0
+            ? { subType }
+            : {}),
+        ...(summary === undefined ? {} : { summary }),
     };
 }
 
