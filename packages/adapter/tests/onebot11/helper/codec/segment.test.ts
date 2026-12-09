@@ -288,7 +288,6 @@ describe("cqCodeToSegment：params 缺失兜底", () => {
             ["record", { file: "" }],
             ["video", { file: "" }],
             ["file", { file: "" }],
-            ["reply", { id: "" }],
             ["forward", { id: "" }],
             ["json", { data: "" }],
             ["xml", { data: "" }],
@@ -296,6 +295,14 @@ describe("cqCodeToSegment：params 缺失兜底", () => {
         for (const [type, data] of cases) {
             expect(cqCodeToSegment({ type, params: {} })).toEqual({ type, data });
         }
+    });
+
+    it("reply 保留有意义的 QQ 序号，不捏造空句柄", () => {
+        const quote = cqCodeToSegment({ type: "reply", params: { message_seq: "27543" } });
+        expect(quote).toEqual({ type: "reply", data: { message_seq: 27543 } });
+        expect(
+            cqCodeToSegment({ type: "reply", params: { id: "0", message_seq: "0" } }),
+        ).toBeNull();
     });
 });
 

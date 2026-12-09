@@ -47,8 +47,7 @@ export async function fetchSingleMsg(
         return undefined;
     }
     const raw = await service.getSingleMsg(target, msgSeq);
-    unwrapResult("getSingleMsg", raw);
-    return raw.msgList?.[0];
+    return unwrapHistoryPage("getSingleMsg", raw)[0];
 }
 
 /**

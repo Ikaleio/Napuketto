@@ -22,6 +22,14 @@ import {
     segmentsToCqMessage,
     segmentToCanonical,
 } from "./codec/index.js";
+import { messageSequence } from "./message-seq.js";
+
+export type ReceiveReply = Extract<CanonicalElement, { type: "reply" }>;
+
+export interface ReplyTarget {
+    id: number;
+    seq?: string;
+}
 
 /** canonical 元素数组 → OB11 segment 数组（无法表达的元素静默跳过）。 */
 export function canonicalToSegments(elements: CanonicalElement[]): OB11MessageSegment[] {
@@ -59,10 +67,8 @@ export type GroupSenderRole = "owner" | "admin" | "member";
 export interface ReceiveTranslateContext {
     /** uid → uin 映射（at 段目标转换；缺省不转换）。 */
     uidToUin?: Map<string, string>;
-    /** NT msgId → OB11 message_id（reply 段转换；缺省不转换）。 */
-    msgIdToOb11Id?: (msgId: string) => number | undefined;
-    /** reply msgSeq → OB11 message_id（messageId 缺失时按 seq 兜底反查结果）。 */
-    replySeqToOb11Id?: Map<string, number>;
+    /** 仅为可以从当前会话查询的原消息提供 OB11 句柄。 */
+    resolveReply?: (reply: ReceiveReply) => ReplyTarget | undefined;
     /** 群消息发送者角色（owner/admin，来自 GroupCache；缺省 member）。私聊忽略。 */
     senderRole?: GroupSenderRole;
     /** 私聊发送者昵称回填（原生消息昵称为空时从好友缓存/API 补全；群聊忽略）。 */
@@ -70,7 +76,7 @@ export interface ReceiveTranslateContext {
 }
 
 /** 引用 ID / seq 是否有效（非空且非占位 `"0"`）。 */
-function isValidReplyRef(value: string | undefined): value is string {
+export function isValidReplyRef(value: string | undefined): value is string {
     return value !== undefined && value !== "" && value !== "0";
 }
 
@@ -80,12 +86,10 @@ function isValidReplyRef(value: string | undefined): value is string {
  */
 export function collectReceiveNeeds(elements: CanonicalElement[]): {
     atUids: string[];
-    replyMsgIds: string[];
-    replyMsgSeqs: string[];
+    replies: ReceiveReply[];
 } {
     const atUids = new Set<string>();
-    const replyMsgIds = new Set<string>();
-    const replyMsgSeqs = new Set<string>();
+    const replies: ReceiveReply[] = [];
     for (const el of elements) {
         if (
             el.type === "at" &&
@@ -95,45 +99,29 @@ export function collectReceiveNeeds(elements: CanonicalElement[]): {
         ) {
             atUids.add(el.target);
         } else if (el.type === "reply") {
-            if (isValidReplyRef(el.messageId)) {
-                replyMsgIds.add(el.messageId);
-            } else if (isValidReplyRef(el.msgSeq)) {
-                replyMsgSeqs.add(el.msgSeq);
+            if (
+                isValidReplyRef(el.messageId) ||
+                messageSequence(el.msgSeq).message_seq !== undefined
+            ) {
+                replies.push(el);
             }
         }
     }
     return {
         atUids: [...atUids],
-        replyMsgIds: [...replyMsgIds],
-        replyMsgSeqs: [...replyMsgSeqs],
+        replies,
     };
 }
 
-/** 接收方向 reply 段 ID 映射（NT msgId 优先，缺失时按 msgSeq 兜底，绝不透传 `"0"`）。 */
-function applyReceiveReply(
-    el: Extract<CanonicalElement, { type: "reply" }>,
-    ctx: ReceiveTranslateContext,
-): CanonicalElement {
-    if (isValidReplyRef(el.messageId)) {
-        const id = ctx.msgIdToOb11Id?.(el.messageId);
-        if (id !== undefined) {
-            return { ...el, messageId: String(id) };
-        }
-        if (isValidReplyRef(el.msgSeq)) {
-            const seqId = ctx.replySeqToOb11Id?.get(el.msgSeq);
-            if (seqId !== undefined) {
-                return { ...el, messageId: String(seqId) };
-            }
-        }
-        return el;
-    }
-    if (isValidReplyRef(el.msgSeq)) {
-        const seqId = ctx.replySeqToOb11Id?.get(el.msgSeq);
-        if (seqId !== undefined) {
-            return { ...el, messageId: String(seqId) };
-        }
-    }
-    return el.messageId === "" ? el : { ...el, messageId: "" };
+/** 不透传未解析的原生 ID；原消息不可读时仍保留 QQ 序号。 */
+function applyReceiveReply(el: ReceiveReply, ctx: ReceiveTranslateContext): CanonicalElement {
+    const target = ctx.resolveReply?.(el);
+    if (target === undefined) return el.messageId === "" ? el : { ...el, messageId: "" };
+    return {
+        ...el,
+        messageId: String(target.id),
+        ...(target.seq === undefined ? {} : { msgSeq: target.seq }),
+    };
 }
 
 /**

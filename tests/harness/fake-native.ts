@@ -426,6 +426,12 @@ export class FakeNativeDriver {
                         : [];
                 }),
             }),
+            getSingleMsg: async (peer, seq) => ({
+                ...success(),
+                msgList: [...this.messages.values()].filter(
+                    (message) => this.matchesPeer(peer, message) && message.msgSeq === seq,
+                ),
+            }),
             getRichMediaFilePathForGuild: ({ elementType, downloadType, md5HexStr, fileName }) =>
                 join(
                     this.qqDataDir,

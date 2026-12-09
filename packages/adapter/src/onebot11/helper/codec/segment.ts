@@ -14,6 +14,7 @@
 import type { CanonicalElement } from "@napuketto/kernel";
 import { hasOptionalStringProp, hasStringProp, isRecord, kernelError } from "@napuketto/kernel";
 import type { OB11MessageSegment } from "../../types/index.js";
+import { messageSequence } from "../message-seq.js";
 import { type CqCode, encodeCqCode, escapeCqText } from "./cqcode.js";
 
 /** 校验失败统一文案（协议入站边界，ADR-009）。 */
@@ -71,6 +72,16 @@ function rawToString(raw: unknown): string {
 /** 字段是否为 string | number（OB11 数值型 id 的容忍形态）。 */
 function isStringOrNumber(val: unknown): boolean {
     return typeof val === "string" || typeof val === "number";
+}
+
+function replySegment(id: string | undefined, seq: string | undefined): OB11MessageSegment | null {
+    const sequence = messageSequence(seq);
+    if (id !== undefined && id !== "" && id !== "0") {
+        return { type: "reply", data: { id, ...sequence } };
+    }
+    return sequence.message_seq === undefined
+        ? null
+        : { type: "reply", data: { message_seq: sequence.message_seq } };
 }
 
 /**
@@ -149,9 +160,7 @@ export function canonicalToSegment(el: CanonicalElement): OB11MessageSegment | n
         case "file":
             return { type: "file", data: { file: el.name ?? el.path } };
         case "reply":
-            return el.messageId === "" || el.messageId === "0"
-                ? null
-                : { type: "reply", data: { id: el.messageId } };
+            return replySegment(el.messageId, el.msgSeq);
         case "forward":
             return { type: "forward", data: { id: el.messageIds[0] ?? "" } };
         case "json":
@@ -192,7 +201,9 @@ export function segmentToCanonical(seg: OB11MessageSegment): CanonicalElement | 
                 ...(seg.data.thumb === undefined ? {} : { thumbPath: seg.data.thumb }),
             };
         case "reply":
-            return { type: "reply", messageId: String(seg.data.id) };
+            return seg.data.id === undefined
+                ? null
+                : { type: "reply", messageId: String(seg.data.id) };
         case "forward":
             return { type: "forward", messageIds: [String(seg.data.id)] };
         case "json":
@@ -208,7 +219,7 @@ export function segmentToCanonical(seg: OB11MessageSegment): CanonicalElement | 
 }
 
 /** CQ 段构造器（params 键可能缺失，undefined 用空串兜底）。 */
-type CqSegmentBuilder = (params: Record<string, string | undefined>) => OB11MessageSegment;
+type CqSegmentBuilder = (params: Record<string, string | undefined>) => OB11MessageSegment | null;
 
 /** 已知 CQ 类型 → segment 构造器。 */
 const CQ_SEGMENT_BUILDERS = new Map<string, CqSegmentBuilder>([
@@ -246,7 +257,7 @@ const CQ_SEGMENT_BUILDERS = new Map<string, CqSegmentBuilder>([
             data: { file: params["file"] ?? "" },
         }),
     ],
-    ["reply", (params) => ({ type: "reply", data: { id: params["id"] ?? "" } })],
+    ["reply", (params) => replySegment(params["id"], params["message_seq"])],
     ["forward", (params) => ({ type: "forward", data: { id: params["id"] ?? "" } })],
     ["json", (params) => ({ type: "json", data: { data: params["data"] ?? "" } })],
     ["xml", (params) => ({ type: "xml", data: { data: params["data"] ?? "" } })],

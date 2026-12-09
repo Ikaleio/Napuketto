@@ -5,12 +5,18 @@
  *  - replayMsgId="0" + sourceMsgIdInRecords（重启后未入 MessageUnique → 幂等分配且 get_msg 可反查）
  *  - 已登记消息被引用（复用既有 OB11 message_id，与原消息一致）
  *  - replayMsgId="0" + records 匹配（按 replayMsgSeq 定位）
- *  - 仅有 replayMsgSeq → 近段历史反查命中 / 失败 fail-soft / 未命中跳过不发 "0"
+ *  - 仅有 replayMsgSeq → 近段历史反查命中 / 失败时保留序号，不生成占位句柄
  *  - 彻底缺失有效 ID → array 与 CQ 字符串均不下发 id="0"
  *  - get_msg 返回含未登记引用的消息 → 同步幂等分配 OB11 message_id
  */
 import type { Peer, RawElement, RawMessage } from "@napuketto/kernel";
-import { ChatType, ElementType } from "@napuketto/kernel";
+import {
+    ChatType,
+    ElementType,
+    MsgApi,
+    type NodeIKernelMsgService,
+    type NodeIQQNTWrapperSession,
+} from "@napuketto/kernel";
 import { describe, expect, it, vi } from "vitest";
 import { createHistoryActions } from "../../src/onebot11/action/message/history.js";
 import type { OneBotApi } from "../../src/onebot11/api/onebot-api.js";
@@ -18,6 +24,7 @@ import { Ob11Enrichment } from "../../src/onebot11/enrichment.js";
 import { toOb11MessageEvent } from "../../src/onebot11/helper/message-event.js";
 import { MessageUnique, resolveMsgIdAndPeer } from "../../src/onebot11/helper/message-unique.js";
 import type { OB11MessageInfo } from "../../src/onebot11/types/index.js";
+import { stub } from "../internal/stub.js";
 
 function makeGroupMsg(overrides: Partial<RawMessage> & { elements: RawElement[] }): RawMessage {
     return {
@@ -39,25 +46,45 @@ function makeGroupMsg(overrides: Partial<RawMessage> & { elements: RawElement[] 
 function makeEnrichment(opts?: {
     messageUnique?: MessageUnique;
     fetchMessages?: (peer: Peer, query?: { count?: number }) => Promise<RawMessage[]>;
+    messages?: RawMessage[];
 }) {
     const messageUnique = opts?.messageUnique ?? new MessageUnique();
     const fetchMessages = opts?.fetchMessages ?? vi.fn().mockResolvedValue([]);
-    const api = {
+    const messages = opts?.messages ?? [];
+    const success = { result: 0, errMsg: "" };
+    const service = stub<NodeIKernelMsgService>({
+        sendMsg: async () => success,
+        recallMsg: async () => success,
+        getMsgs: async (peer, _id, count) => ({
+            ...success,
+            msgList: await fetchMessages(peer, { count }),
+        }),
+        getMsgsByMsgId: async (peer, ids) => ({
+            ...success,
+            msgList: messages.filter((m) => m.peerUid === peer.peerUid && ids.includes(m.msgId)),
+        }),
+        getSingleMsg: async (peer, seq) => ({
+            ...success,
+            msgList: messages.filter((m) => m.peerUid === peer.peerUid && m.msgSeq === seq),
+        }),
+    });
+    const api = stub<OneBotApi>({
         messageUnique,
-        msgApi: { fetchMessages },
+        msgApi: new MsgApi(stub<NodeIQQNTWrapperSession>({ getMsgService: () => service })),
         uidToUin: vi.fn().mockResolvedValue(new Map()),
         groupMemberRole: vi.fn().mockResolvedValue("member"),
-    } as unknown as OneBotApi;
+    });
     return {
+        api,
         messageUnique,
-        fetchMessages,
         enrichment: new Ob11Enrichment({ api }),
     };
 }
 
 describe("OB11 入站 reply ID 解析（Issue #240）", () => {
     it("replayMsgId=0 + sourceMsgIdInRecords（重启后未登记）→ 幂等分配 OB11 ID 且可被 get_msg 反查", async () => {
-        const { enrichment, messageUnique } = makeEnrichment();
+        const original = makeGroupMsg({ msgId: "74100001", msgSeq: "42", elements: [] });
+        const { enrichment, messageUnique } = makeEnrichment({ messages: [original] });
         const msg = makeGroupMsg({
             elements: [
                 {
@@ -78,7 +105,7 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
         expect(Array.isArray(event.message)).toBe(true);
         const segments = Array.isArray(event.message) ? event.message : [];
         const replySeg = segments.find((s) => s.type === "reply");
-        expect(replySeg).toBeDefined();
+        expect(replySeg).toMatchObject({ data: { message_seq: 42 } });
         const replyId = replySeg?.type === "reply" ? String(replySeg.data.id) : "";
         expect(replyId).not.toBe("0");
         expect(Number(replyId)).toBeGreaterThan(0);
@@ -94,7 +121,8 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
         const messageUnique = new MessageUnique();
         const peer: Peer = { chatType: ChatType.GROUP, peerUid: "661952433" };
         const originalId = messageUnique.alloc("74100002", peer);
-        const { enrichment } = makeEnrichment({ messageUnique });
+        const original = makeGroupMsg({ msgId: "74100002", msgSeq: "52", elements: [] });
+        const { enrichment } = makeEnrichment({ messageUnique, messages: [original] });
 
         const msg = makeGroupMsg({
             elements: [
@@ -112,11 +140,18 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
         const ctx = await enrichment.messageContext(msg);
         const event = toOb11MessageEvent(msg, "10000", messageUnique, "array", ctx);
         const segments = Array.isArray(event.message) ? event.message : [];
-        expect(segments[0]).toEqual({ type: "reply", data: { id: String(originalId) } });
+        expect(segments[0]).toEqual({
+            type: "reply",
+            data: { id: String(originalId), message_seq: 52 },
+        });
     });
 
     it("replayMsgId=0 + records 按 replayMsgSeq 匹配 → 分配有效 OB11 ID", async () => {
-        const { enrichment, messageUnique } = makeEnrichment();
+        const originals = [
+            makeGroupMsg({ msgId: "74100076", msgSeq: "76", elements: [] }),
+            makeGroupMsg({ msgId: "74100077", msgSeq: "77", elements: [] }),
+        ];
+        const { enrichment, messageUnique } = makeEnrichment({ messages: originals });
         const msg = makeGroupMsg({
             elements: [
                 {
@@ -125,10 +160,7 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
                 },
                 { elementType: ElementType.TEXT, textElement: { content: "看这条" } },
             ],
-            records: [
-                makeGroupMsg({ msgId: "74100076", msgSeq: "76", elements: [] }),
-                makeGroupMsg({ msgId: "74100077", msgSeq: "77", elements: [] }),
-            ],
+            records: originals,
         });
 
         const ctx = await enrichment.messageContext(msg);
@@ -159,13 +191,12 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
         const event = toOb11MessageEvent(msg, "10000", messageUnique, "array", ctx);
         const segments = Array.isArray(event.message) ? event.message : [];
 
-        expect(fetchMessages).toHaveBeenCalledTimes(1);
-        expect(segments[0]?.type).toBe("reply");
+        expect(segments[0]).toMatchObject({ type: "reply", data: { message_seq: 88 } });
         const replyId = segments[0]?.type === "reply" ? String(segments[0].data.id) : "";
         expect(resolveMsgIdAndPeer(replyId, messageUnique).msgId).toBe("74100088");
     });
 
-    it("replayMsgSeq 反查失败（抛错）→ fail-soft 不阻塞事件上报且跳过 reply 段", async () => {
+    it("引用反查失败时保留 QQ 序号，但不向消费者发无效句柄", async () => {
         const fetchMessages = vi.fn().mockRejectedValue(new Error("timeout"));
         const { enrichment, messageUnique } = makeEnrichment({ fetchMessages });
 
@@ -173,7 +204,7 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
             elements: [
                 {
                     elementType: ElementType.REPLY,
-                    replyElement: { replayMsgId: "0", replayMsgSeq: "88" },
+                    replyElement: { replayMsgId: "74999999", replayMsgSeq: "88" },
                 },
                 { elementType: ElementType.TEXT, textElement: { content: "正文保留" } },
             ],
@@ -181,8 +212,11 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
 
         const ctx = await enrichment.messageContext(msg);
         const event = toOb11MessageEvent(msg, "10000", messageUnique, "array", ctx);
-        expect(event.message).toEqual([{ type: "text", data: { text: "正文保留" } }]);
-        expect(event.raw_message).toBe("正文保留");
+        expect(event.message).toEqual([
+            { type: "reply", data: { message_seq: 88 } },
+            { type: "text", data: { text: "正文保留" } },
+        ]);
+        expect(event.raw_message).toBe("[CQ:reply,message_seq=88]正文保留");
     });
 
     it("彻底缺失有效 ID → array 与 string 格式均不下发 reply id=0", async () => {
@@ -223,16 +257,8 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
                 { elementType: ElementType.TEXT, textElement: { content: "二级引用" } },
             ],
         });
-        const api = {
-            messageUnique,
-            msgApi: {
-                fetchMsgsByMsgId: vi.fn().mockResolvedValue([targetMsg]),
-                fetchMessages: vi.fn().mockResolvedValue([]),
-            },
-            uidToUin: vi.fn().mockResolvedValue(new Map()),
-            groupMemberRole: vi.fn().mockResolvedValue("member"),
-            groupMemberRoles: vi.fn().mockResolvedValue(new Map()),
-        } as unknown as OneBotApi;
+        const original = makeGroupMsg({ msgId: "74100499", msgSeq: "199", elements: [] });
+        const { api } = makeEnrichment({ messageUnique, messages: [targetMsg, original] });
 
         const getMsgAction = createHistoryActions(api).find((a) => a.name === "get_msg");
         expect(getMsgAction).toBeDefined();
@@ -240,9 +266,12 @@ describe("OB11 入站 reply ID 解析（Issue #240）", () => {
         expect(result?.status).toBe("ok");
         const info = result?.status === "ok" ? (result.data as OB11MessageInfo) : undefined;
         const replySeg = info?.message[0];
-        expect(replySeg?.type).toBe("reply");
+        expect(replySeg).toMatchObject({ type: "reply", data: { message_seq: 199 } });
         const replyId = replySeg?.type === "reply" ? String(replySeg.data.id) : "";
         expect(replyId).not.toBe("0");
-        expect(resolveMsgIdAndPeer(replyId, messageUnique).msgId).toBe("74100499");
+        expect(await getMsgAction?.handle({ message_id: replyId })).toMatchObject({
+            status: "ok",
+            data: { message_seq: 199 },
+        });
     });
 });

@@ -296,49 +296,76 @@ test.each([
     });
 });
 
-test("OB11 resolves a sequence-only reply through native history and can retrieve its target", async () => {
-    await using harness = await inboundHarness();
-    attachFailureDump(harness.recorder);
-    using resources = new DisposableStack();
-    const { request, wsUrl } = await harness.startOneBot11({ webSocket: true });
-    const socket = await openSocket(resources, wsUrl);
-    const original = originalMessage();
-    const decoy = groupMessage(40, [textElement("Other native history")]);
-    harness.driver.messages.set(original.msgId, original);
-    harness.driver.messages.set(decoy.msgId, decoy);
+test.each([false, true])(
+    "OB11 resolves and retrieves the actual reply target (stale native ID: %s)",
+    async (staleId) => {
+        await using harness = await inboundHarness();
+        attachFailureDump(harness.recorder);
+        using resources = new DisposableStack();
+        const { request, wsUrl } = await harness.startOneBot11({ webSocket: true });
+        const socket = await openSocket(resources, wsUrl);
+        const original = originalMessage();
+        const decoy = groupMessage(40, [textElement("Other native history")]);
+        harness.driver.messages.set(original.msgId, original);
+        harness.driver.messages.set(decoy.msgId, decoy);
+        if (staleId) {
+            // Native sequence resolution sees the original before the ID lookup can read it.
+            harness.driver.intercept("msg.getMsgsByMsgId", async (_peer, ids) => ({
+                result: 0,
+                errMsg: "",
+                msgList: ids.flatMap((id) =>
+                    id === original.msgId ? [] : (harness.driver.messages.get(id) ?? []),
+                ),
+            }));
+        }
 
-    const events = collect(wsFrames(socket), isOb11Message, ob11Message, 1);
-    harness.driver.emitRecvMsg([
-        groupMessage(42, [
-            {
-                elementType: ElementType.REPLY,
-                replyElement: { replayMsgId: "0", replayMsgSeq: original.msgSeq },
+        const events = collect(wsFrames(socket), isOb11Message, ob11Message, 1);
+        harness.driver.emitRecvMsg([
+            groupMessage(42, [
+                {
+                    elementType: ElementType.REPLY,
+                    replyElement: {
+                        replayMsgId: staleId ? decoy.msgId : "0",
+                        replayMsgSeq: original.msgSeq,
+                    },
+                },
+                textElement(responseText),
+            ]),
+        ]);
+        const [event] = await events;
+        assert.ok(event);
+        const {
+            data: { id },
+        } = ob11ReplyId.parse(event.message[0]);
+        expect(event.message[0]).toEqual({
+            type: "reply",
+            data: { id, message_seq: Number(original.msgSeq) },
+        });
+        expect(event.message[1]).toEqual(textSegment(responseText));
+        expect(Number(id)).not.toBe(event.message_id);
+        const response = await request(`/get_msg?message_id=${id}`, {
+            signal: AbortSignal.timeout(3_000),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            status: "ok",
+            retcode: 0,
+            data: {
+                message_id: Number(id),
+                message_seq: Number(original.msgSeq),
+                sender: { user_id: Number(original.senderUin) },
+                message: [textSegment(quotedText)],
             },
-            textElement(responseText),
-        ]),
-    ]);
-    const [event] = await events;
-    assert.ok(event);
-    const {
-        data: { id },
-    } = ob11ReplyId.parse(event.message[0]);
-    expect(event.message[1]).toEqual(textSegment(responseText));
-    expect(Number(id)).not.toBe(event.message_id);
-    const response = await request(`/get_msg?message_id=${id}`, {
-        signal: AbortSignal.timeout(3_000),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        status: "ok",
-        retcode: 0,
-        data: {
-            message_id: Number(id),
-            message_seq: Number(original.msgSeq),
-            sender: { user_id: Number(original.senderUin) },
-            message: [textSegment(quotedText)],
-        },
-    });
-});
+        });
+        const replyResponse = await request(`/get_msg?message_id=${event.message_id}`, {
+            signal: AbortSignal.timeout(3_000),
+        });
+        expect(await replyResponse.json()).toMatchObject({
+            status: "ok",
+            data: { message: [event.message[0], textSegment(responseText)] },
+        });
+    },
+);
 
 test("missing senderUin, embedded nulls and an unknown element leave all event transports running", async () => {
     await using harness = await inboundHarness();

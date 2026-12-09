@@ -6,7 +6,7 @@
  * echo 透传）两个入口；执行骨架走 core runAction（zod safeParse → 执行 →
  * isKernelError 统一映射，映射表收拢为本文件 ob11ErrorCodeMap）。
  */
-import { ChatType, kernelError, type Peer, type RawMessage } from "@napuketto/kernel";
+import { ChatType, kernelError, type MsgApi, type Peer, type RawMessage } from "@napuketto/kernel";
 import { ZodObject, type ZodType, z } from "zod";
 import type { ErrorCodeMap } from "../../framework/index.js";
 import { runAction } from "../../framework/index.js";
@@ -160,11 +160,22 @@ export async function resolveTargetPeer(
 export async function fetchMsgById(
     messageId: number | string,
     messageUnique: MessageUnique,
-    msgApi: { fetchMsgsByMsgId: (peer: Peer, msgIds: string[]) => Promise<RawMessage[]> },
+    msgApi: Pick<MsgApi, "fetchMsgsByMsgId" | "fetchSingleMsg">,
 ): Promise<{ msg: RawMessage; peer: Peer; msgId: string }> {
     const { msgId, peer } = resolveMsgIdAndPeer(messageId, messageUnique);
-    const msgs = await msgApi.fetchMsgsByMsgId(peer, [msgId]);
-    const [msg] = msgs;
+    let [msg] = await msgApi.fetchMsgsByMsgId(peer, [msgId]);
+    const seq = msg === undefined ? messageUnique.getMsgSeq(msgId) : undefined;
+    if (seq !== undefined) {
+        const hit = await msgApi.fetchSingleMsg(peer, seq);
+        if (
+            hit?.msgId === msgId &&
+            hit.msgSeq === seq &&
+            hit.chatType === peer.chatType &&
+            hit.peerUid === peer.peerUid
+        ) {
+            msg = hit;
+        }
+    }
     if (msg === undefined) {
         throw kernelError(`消息 ${messageId} 不存在或已被撤回`, "NOT_FOUND");
     }

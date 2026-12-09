@@ -99,6 +99,7 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
   `GroupCache` 判定，缓存缺失惰性回填；`message` 格式由 `messagePostFormat` 决定，
   `raw_message` 恒为 CQ 码；默认不上报机器人自己的消息。
 - **消息身份**：消息事件（包括启用上报的自身消息）、普通发送结果、`get_msg` 与历史记录携带 QQ 的数字 `message_seq`。序号只在同一会话内比较；`message_id` 仍是当前协议进程的操作句柄。
+- **引用消息**：`reply.data.message_seq` 为被引用消息的 QQ 序号（`replayMsgSeq`，也可从匹配的原消息补齐）。`reply.data.id` 是可用于 `get_msg` 的消息句柄；无法读取原消息时若仍有序号，则只上报序号。
 - **群历史**：不传 `message_seq` 时读取最新 `count` 条；指定序号时只读取该序号以前的消息，按从新到旧返回。需要时由 QQ 拉取缺失的消息。
 - **图片**：入站 `image.data.file` 是已落盘原图路径或图片标识。用该值调用 `get_image` 可精确选择同一消息中的任意图片；本地缺失时尝试通过 QQ 下载原图，结果返回导出路径，不在响应中附加 base64。
 - **通知**：`group_upload`、`group_increase` / `group_decrease`、`group_admin`、

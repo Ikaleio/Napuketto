@@ -16,12 +16,14 @@ import {
 } from "@napuketto/kernel";
 import { z } from "zod";
 import type { OneBotApi } from "../../api/onebot-api.js";
+import type { ReceiveReply } from "../../helper/data.js";
 import {
     collectReceiveNeeds,
     type GroupSenderRole,
     type ReceiveTranslateContext,
     toOb11MessageInfo,
 } from "../../helper/index.js";
+import { resolveReplyTargets } from "../../helper/reply-targets.js";
 import type { OB11MessageInfo } from "../../types/index.js";
 import {
     defineOb11Action,
@@ -137,36 +139,15 @@ async function fetchAndTranslateHistory(
                   deps.msgApi,
                   anchor === undefined ? undefined : await findHistoryAnchor(peer, anchor, deps),
               );
-    // 收集全部消息 at uid → 一次批量 uidToUin；有效 reply msgId 幂等登记，
-    // 仅有 msgSeq 的 reply 在本批历史内反查并登记。
+    // 共用当前页解析引用目标，避免每条消息重复查询历史。
     const atUids = new Set<string>();
-    const replyMsgSeqs = new Set<string>();
-    const seqToMsgId = new Map<string, string>();
+    const replies: ReceiveReply[] = [];
     for (const m of msgs) {
-        if (m.msgSeq !== "" && m.msgSeq !== "0" && m.msgId !== "" && m.msgId !== "0") {
-            seqToMsgId.set(m.msgSeq, m.msgId);
-        }
-        const {
-            atUids: uids,
-            replyMsgIds,
-            replyMsgSeqs: seqs,
-        } = collectReceiveNeeds(toCanonicalElements(m));
+        const { atUids: uids, replies: refs } = collectReceiveNeeds(toCanonicalElements(m));
         for (const u of uids) {
             atUids.add(u);
         }
-        for (const id of replyMsgIds) {
-            deps.messageUnique.alloc(id, peer);
-        }
-        for (const seq of seqs) {
-            replyMsgSeqs.add(seq);
-        }
-    }
-    const replySeqToOb11Id = new Map<string, number>();
-    for (const seq of replyMsgSeqs) {
-        const hitMsgId = seqToMsgId.get(seq);
-        if (hitMsgId !== undefined) {
-            replySeqToOb11Id.set(seq, deps.messageUnique.alloc(hitMsgId, peer));
-        }
+        replies.push(...refs);
     }
     let uidToUin: Map<string, string> | undefined;
     if (atUids.size > 0) {
@@ -179,10 +160,10 @@ async function fetchAndTranslateHistory(
             );
         }
     }
+    const resolveReply = await resolveReplyTargets(peer, replies, deps, msgs);
     const ctx: ReceiveTranslateContext = {
         ...(uidToUin !== undefined ? { uidToUin } : {}),
-        ...(replySeqToOb11Id.size > 0 ? { replySeqToOb11Id } : {}),
-        msgIdToOb11Id: (m) => deps.messageUnique.getMessageId(m),
+        ...(resolveReply !== undefined ? { resolveReply } : {}),
     };
     let senderRoles: Map<string, GroupSenderRole> | undefined;
     if (peer.chatType === ChatType.GROUP) {
@@ -230,13 +211,10 @@ export function createHistoryActions(api: OneBotApi): Ob11Action[] {
                     api.messageUnique,
                     api.msgApi,
                 );
-                // 收集 at uid → 批量 uidToUin；有效 reply msgId 幂等登记，确保下游 get_msg 可继续追踪
+                // 收集 at uid 与引用；原消息可查询时才分配句柄。
                 const elements = toCanonicalElements(msg);
-                const { atUids, replyMsgIds } = collectReceiveNeeds(elements);
+                const { atUids, replies } = collectReceiveNeeds(elements);
                 const peer = { chatType: msg.chatType, peerUid: msg.peerUid };
-                for (const id of replyMsgIds) {
-                    api.messageUnique.alloc(id, peer);
-                }
                 let uidToUin: Map<string, string> | undefined;
                 if (atUids.length > 0) {
                     try {
@@ -252,14 +230,16 @@ export function createHistoryActions(api: OneBotApi): Ob11Action[] {
                     }
                 }
                 // 群消息查发送者角色（GroupCache 缓存优先；失败回退缺省 member）
-                const senderRole =
+                const [senderRole, resolveReply] = await Promise.all([
                     msg.chatType === ChatType.GROUP
-                        ? await api.groupMemberRole(msg.peerUid, msg.senderUid)
-                        : undefined;
+                        ? api.groupMemberRole(msg.peerUid, msg.senderUid)
+                        : Promise.resolve(undefined),
+                    resolveReplyTargets(peer, replies, api),
+                ]);
                 const ctx: ReceiveTranslateContext = {
                     ...(uidToUin !== undefined ? { uidToUin } : {}),
                     ...(senderRole !== undefined ? { senderRole } : {}),
-                    msgIdToOb11Id: (m) => api.messageUnique.getMessageId(m),
+                    ...(resolveReply !== undefined ? { resolveReply } : {}),
                 };
                 return toOb11MessageInfo(msg, api.messageUnique, ctx);
             },

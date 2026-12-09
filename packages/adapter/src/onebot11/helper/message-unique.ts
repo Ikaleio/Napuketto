@@ -20,7 +20,7 @@ const INT32_MIN = 1;
 export class MessageUnique {
     readonly mediaIndex = new Ob11MediaIndex();
     private readonly seqToMsgId = new Map<string, string>();
-    private readonly msgIdToSeqKey = new Map<string, string>();
+    private readonly msgIdToSeq = new Map<string, string>();
     /** 合并转发 resId → { msgId, peer }（供 get_forward_msg 直接按 resId 反查）。 */
     private readonly forwardResIdToEntry = new Map<string, { msgId: string; peer: Peer }>();
 
@@ -30,7 +30,7 @@ export class MessageUnique {
         if (msgSeq !== "" && msgSeq !== "0") {
             const key = seqKey(peer, msgSeq);
             this.seqToMsgId.set(key, msgId);
-            this.msgIdToSeqKey.set(msgId, key);
+            this.msgIdToSeq.set(msgId, msgSeq);
         }
         for (const el of toCanonicalElements(msg)) {
             if (el.type === "forward") {
@@ -58,6 +58,10 @@ export class MessageUnique {
 
     getMsgIdBySeq(peer: Peer, seq: string): string | undefined {
         return this.seqToMsgId.get(seqKey(peer, seq));
+    }
+
+    getMsgSeq(msgId: string): string | undefined {
+        return this.msgIdToSeq.get(msgId);
     }
 
     /** NT msgId → OB11 message_id。 */
@@ -116,12 +120,14 @@ export class MessageUnique {
         }
         this.msgIdToInt.delete(msgId);
         this.intToMsgId.delete(id);
+        const peer = this.msgIdToPeer.get(msgId);
         this.msgIdToPeer.delete(msgId);
         this.freed.add(id);
-        const key = this.msgIdToSeqKey.get(msgId);
-        if (key !== undefined) {
+        const seq = this.msgIdToSeq.get(msgId);
+        if (seq !== undefined && peer !== undefined) {
+            const key = seqKey(peer, seq);
             if (this.seqToMsgId.get(key) === msgId) this.seqToMsgId.delete(key);
-            this.msgIdToSeqKey.delete(msgId);
+            this.msgIdToSeq.delete(msgId);
         }
     }
 
