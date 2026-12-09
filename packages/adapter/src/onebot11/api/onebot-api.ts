@@ -32,6 +32,7 @@ import type { AdapterLoggerLike } from "../../internal/infra/log.js";
 import { MediaCache } from "../../internal/infra/media-cache.js";
 import type { Ob11MessageMediaBudgetConfig } from "../helper/config.js";
 import type { GroupSenderRole } from "../helper/data.js";
+import { GroupInviteInbox } from "../helper/group-invite.js";
 import { MessageUnique } from "../helper/message-unique.js";
 import type { Ob11MessageMediaObserver } from "../types/media.js";
 
@@ -100,6 +101,7 @@ export interface OneBotApiOptions {
  */
 export class OneBotApi {
     readonly mediaCache: MediaCache;
+    readonly groupInvites = new GroupInviteInbox();
     readonly getLocalMediaRoots?: (() => readonly string[]) | undefined;
     readonly getMediaOutboundPolicy?: (() => MediaOutboundPolicy | undefined) | undefined;
     readonly getMessageMediaBudget?: (() => Ob11MessageMediaBudgetConfig | undefined) | undefined;

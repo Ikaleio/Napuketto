@@ -1,8 +1,8 @@
 /**
  * OB11 inbound 请求域（自 event-pipeline.ts 拆出）
  *
- * 群系统通知 → group request（type 1/5=invite、7=add，只推未处理 KUNHANDLE，
- * doubt 可疑通知跳过）；好友申请 → friend request（flag=reqTime）。uid→uin 在
+ * 群系统通知 → group request（type 1=invite、5/7=add，只推未处理 KUNHANDLE）；
+ * 好友申请 → friend request（flag=reqTime）。uid→uin 在
  * 边界批量回填（enrichment，fail-soft 空 Map），翻译函数纯函数。通知载荷按
  * kernel GroupNotify 类型消费（原 unknown + 属性断言已消除）。
  *
@@ -10,7 +10,7 @@
  * 的项直接丢弃，剩余项按 `${friendUid}:${reqTime}` 去重——否则「全量重放 →
  * 自动同意 → 再次全量重放」会成死循环。
  */
-import type { GroupNotify } from "@napuketto/kernel";
+import type { GroupNotify, RawMessage } from "@napuketto/kernel";
 import { BuddyReqDedup, processInboundBuddyReqs } from "../../internal/domain/buddy-req.js";
 import { startupBaselineSec } from "../../internal/domain/startup-cutoff.js";
 import {
@@ -20,6 +20,8 @@ import {
 import { logEventFailure, truncRaw } from "../../internal/infra/log.js";
 import type { Ob11EventPipelineDeps } from "../api/onebot-api.js";
 import type { Ob11Enrichment } from "../enrichment.js";
+import type { OB11GroupRequestEvent } from "../event/index.js";
+import { groupInviteFlag, toOb11GroupCardInvite } from "../helper/group-invite.js";
 import { toOb11FriendRequestEvent, toOb11GroupRequestEvent } from "../helper/request.js";
 
 /** 请求域处理装配参数（event-pipeline 注入；enrich 为共享实例）。 */
@@ -51,8 +53,21 @@ export class Ob11InboundRequest {
         for (const notify of notifies) {
             const event = toOb11GroupRequestEvent(notify, ctx, doubt);
             if (event !== null) {
-                this.deps.broadcast(event);
+                this.broadcastGroupRequest(event, true);
             }
+        }
+    }
+
+    groupInviteCard(msg: RawMessage): void {
+        const event = toOb11GroupCardInvite(msg, this.deps.selfUin);
+        if (event !== undefined) this.broadcastGroupRequest(event, false);
+    }
+
+    private broadcastGroupRequest(event: OB11GroupRequestEvent, fromNotify: boolean): void {
+        if (event.request_kind !== "invitation") {
+            this.deps.broadcast(event);
+        } else if (this.deps.api.groupInvites.record(event, fromNotify)) {
+            this.deps.broadcast({ ...event, flag: groupInviteFlag(event) });
         }
     }
 

@@ -55,10 +55,14 @@ export class Ob11EventPipeline {
         const baseline = startupBaselineSec();
         this.essence.start(groupChannel);
         this.unsubscribes.push(
-            subscribeRawMessages(msgChannel, (msg) => this.message.handleRawMessage(msg), {
-                logger: this.deps.logger,
-                includeRevokeUpdates: true,
-            }),
+            subscribeRawMessages(
+                msgChannel,
+                (msg) => {
+                    this.request.groupInviteCard(msg);
+                    this.message.handleRawMessage(msg);
+                },
+                { logger: this.deps.logger, includeRevokeUpdates: true },
+            ),
             msgChannel.on("Msg/onMsgInfoListUpdate", (messages) => {
                 forEachRawMessage(messages, (msg) => {
                     if (isLiveMessage(msg, baseline)) this.message.handleSentMessage(msg);

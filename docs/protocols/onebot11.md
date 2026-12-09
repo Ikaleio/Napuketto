@@ -115,7 +115,11 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
   `group_ban`、`group_card`、`group_recall` / `friend_recall`、`friend_add`、`notify`（poke）、
   `offline_file`、`group_essence`（列表 diff 为唯一发射路径）。
 - **戳一戳**：群聊带 `group_id`，`user_id` 是发起者；私聊不带 `group_id`，`user_id` 是会话对端，`sender_id` 是发起者。两者的 `target_id` 都是被戳者，包括机器人自己发出的戳一戳。
-- **请求**：群邀请/申请来自 `Group/onGroupNotifiesUpdated`；好友申请来自
+- **请求**：群邀请/申请来自 `Group/onGroupNotifiesUpdated`；当前账号收到的私聊群邀请卡也会上报
+  `request.group.invite`，与同一邀请的群通知去重。`set_group_add_request` 可用其 `flag` 同意或拒绝；
+  对最近 100 条指定好友私聊中的邀请卡，也可用 `invite:<group_id>:<inviter_id>:<msgseq>` 应答。
+  `msgseq` 是卡片链接中的邀请序号，不是私聊消息序号。群成员邀请他人、需要管理员审批时仍是
+  `request.group.add`，不是对本账号的邀请。好友申请来自
   `Buddy/onBuddyReqChange`。群通知只推未处理项（`KUNHANDLE`）；好友申请只推**实时待处理**
   项——已读 / 已处理 / 自己发起 / 启动前历史积压（重连时的整批重放）都不上报，剩余项按
   `friendUid:reqTime` 去重（issue #122）。`comment` 取 `extWords`，缺省回退 `words`。

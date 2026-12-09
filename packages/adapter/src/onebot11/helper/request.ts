@@ -25,7 +25,7 @@ import type { OB11FriendRequestEvent, OB11GroupRequestEvent } from "../event/ind
 /**
  * GroupNotify → OB11 群请求事件（group_add / group_invite）。
  *
- * type 语义与 get_group_system_msg 动作同一解释：1/5=邀请（invite）、7=申请（add）；
+ * type=1 是邀请本账号（invite）；5/7 都需要管理员审批（add）。
  * 仅未处理状态（KUNHANDLE）推送——已处理通知重复推送不再发事件。
  * 非请求类通知（踢人/转让等处理结果回执）返回 null。
  */
@@ -39,16 +39,24 @@ export function toOb11GroupRequestEvent(
         return null;
     }
     const { request, initiatorUid, comment } = pending;
-    // user1 语义：invite=邀请人 / add=申请人（与 get_group_system_msg 的 invitor 口径一致）
+    const selfId = Number(ctx.selfUin);
+    let userId = toUin(initiatorUid, ctx);
+    if (request.kind === "invitation") {
+        // 原生 type=1 通知以 user2 为邀请人；也兼容 user2 明确为本账号的形状。
+        const user2 = toUin(notify.user2?.uid, ctx);
+        if (user2 > 0 && user2 !== selfId) userId = user2;
+        if (userId <= 0 || userId === selfId) return null;
+    }
     return {
         time: Math.floor(Date.now() / MS_TO_SEC),
-        self_id: Number(ctx.selfUin),
+        self_id: selfId,
         post_type: "request",
         request_type: "group",
-        sub_type: request.kind === "join_request" ? "add" : "invite",
+        sub_type: request.kind === "invitation" ? "invite" : "add",
         group_id: Number(request.groupCode),
-        user_id: toUin(initiatorUid, ctx),
-        comment: comment ?? "",
+        user_id: userId,
+        comment:
+            (request.kind === "invitation" ? notify.group?.groupName || comment : comment) ?? "",
         flag: request.seq,
         doubt,
         request_kind: request.kind,

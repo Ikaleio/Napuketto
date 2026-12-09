@@ -9,6 +9,7 @@
  *   （uin 经 uidToUin 批量转换）
  */
 import {
+    ChatType,
     findPendingGroupRequest,
     type GroupNotify,
     type GroupRequestKind,
@@ -19,13 +20,34 @@ import {
 import { z } from "zod";
 import { collectGroupNotifyUids, resolveUin } from "../../../internal/domain/uid-uin.js";
 import type { OneBotApi } from "../../api/onebot-api.js";
-import { defineOb11Action, type Ob11Action, positiveIdSchema } from "../base-action.js";
+import {
+    groupInviteFlag,
+    parseGroupInviteFlag,
+    toOb11GroupCardInvite,
+} from "../../helper/group-invite.js";
+import { defineOb11Action, type Ob11Action, positiveIdSchema, resolveUid } from "../base-action.js";
 
 const requestCount = z.number().int().min(0).max(100).optional();
 const getGroupAddRequestSchema = z.object({ count: requestCount });
 
 /** 默认获取数量。 */
 const DEFAULT_COUNT = 100;
+
+/** 重启后也可应答最近收到的卡片，但必须先在指定邀请人的真实私聊记录中找到原件。 */
+async function recoverGroupInvite(api: OneBotApi, inviter: string, flag: string): Promise<void> {
+    const uid = await resolveUid(inviter, api.uinToUid);
+    const messages = await api.msgApi.fetchMessages(
+        { chatType: ChatType.C2C, peerUid: uid },
+        { count: DEFAULT_COUNT },
+    );
+    for (const msg of messages) {
+        const event = toOb11GroupCardInvite(msg, api.selfUin);
+        if (event !== undefined && groupInviteFlag(event) === flag) {
+            api.groupInvites.record(event, false);
+            return;
+        }
+    }
+}
 
 /** 群请求项 OB11 结构。 */
 interface GroupAddRequestItem {
@@ -99,8 +121,8 @@ interface ShutListMember {
  * set_group_add_request / get_group_shut_list）。 */
 export function createGroupNotifyActions(api: OneBotApi): Ob11Action[] {
     const legacyKinds: Record<"add" | "invite", readonly GroupRequestKind[]> = {
-        add: ["join_request"],
-        invite: ["invitation", "invited_join_request"],
+        add: ["join_request", "invited_join_request"],
+        invite: ["invitation"],
     };
     return [
         defineOb11Action({
@@ -128,6 +150,28 @@ export function createGroupNotifyActions(api: OneBotApi): Ob11Action[] {
                 count: requestCount,
             }),
             handle: async (payload) => {
+                const invite = parseGroupInviteFlag(payload.flag);
+                if (invite !== undefined) {
+                    if (
+                        payload.sub_type === "add" ||
+                        (payload.request_kind !== undefined &&
+                            payload.request_kind !== "invitation") ||
+                        (payload.group_id !== undefined &&
+                            String(payload.group_id) !== invite.groupCode)
+                    ) {
+                        throw kernelError("群邀请标识与请求参数不一致", "INVALID_PARAM");
+                    }
+                    if (!api.groupInvites.has(invite)) {
+                        await recoverGroupInvite(api, invite.inviter, payload.flag);
+                    }
+                    await api.groupInvites.respond(
+                        invite,
+                        api.groupNotifyApi,
+                        payload.approve !== false,
+                        payload.reason,
+                    );
+                    return null;
+                }
                 const count = payload.count ?? DEFAULT_COUNT;
                 const kindsFromSubtype =
                     payload.sub_type === undefined ? undefined : legacyKinds[payload.sub_type];
