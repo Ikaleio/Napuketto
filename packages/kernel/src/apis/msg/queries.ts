@@ -4,8 +4,24 @@
  */
 import type { Logger } from "pino";
 import { errorMessage, isKernelError } from "../../infra/index.js";
-import type { NodeIKernelMsgService, Peer, RawMessage } from "../../types/index.js";
+import type {
+    GeneralCallResult,
+    NodeIKernelMsgService,
+    Peer,
+    RawMessage,
+} from "../../types/index.js";
 import { unwrapResult } from "../result.js";
+
+const NO_MORE_HISTORY = "no any more msg!";
+
+function unwrapHistoryPage(
+    method: string,
+    raw: GeneralCallResult & { msgList?: RawMessage[] },
+): RawMessage[] {
+    if (raw.result !== 0 && raw.errMsg === NO_MORE_HISTORY) return [];
+    unwrapResult(method, raw);
+    return raw.msgList ?? [];
+}
 
 /** 按 msgId 批量拉取消息（get_msg / 精华消息 / ptt 转文字共用）。 */
 export async function fetchMsgsByMsgId(
@@ -45,8 +61,7 @@ export async function fetchMessages(
     opts: { count: number; msgId?: string },
 ): Promise<RawMessage[]> {
     const raw = await service.getMsgs(target, opts.msgId ?? "", opts.count, true);
-    unwrapResult("getMsgs", raw);
-    const list = raw.msgList ?? [];
+    const list = unwrapHistoryPage("getMsgs", raw);
     if (list.length <= 1) {
         return list;
     }
@@ -83,11 +98,14 @@ export async function fetchGroupHistory(
     logger: Pick<Logger, "warn" | "debug"> | undefined,
 ): Promise<RawMessage[]> {
     const anchor = await findLocalHistoryAnchor(service, target, before, logger);
-    const opts = { count, ...(anchor === undefined ? {} : { msgId: anchor.msgId }) };
-    const local =
-        before === undefined || anchor !== undefined
-            ? await fetchMessages(service, target, opts)
-            : [];
+    const coldAnchor = before !== undefined && anchor === undefined;
+    // QQNT can decline an anchor that is not itself a stored message (e.g. latest + 1).
+    // Search the recent window for usable older rows while requesting its sequence range.
+    const opts = {
+        count: coldAnchor ? Math.max(100, count) : count,
+        ...(anchor === undefined ? {} : { msgId: anchor.msgId }),
+    };
+    const local = await fetchMessages(service, target, opts);
     const messages = new Map<number, RawMessage>();
     let newest = 0;
     let oldest = Number.POSITIVE_INFINITY;
@@ -107,20 +125,18 @@ export async function fetchGroupHistory(
     if (before === undefined && service.getAioFirstViewLatestMsgs !== undefined) {
         try {
             const raw = await service.getAioFirstViewLatestMsgs(target, count);
-            unwrapResult("getAioFirstViewLatestMsgs", raw);
-            collect(raw.msgList ?? []);
+            collect(unwrapHistoryPage("getAioFirstViewLatestMsgs", raw));
         } catch (err) {
             logger?.warn({ error: errorMessage(err) }, "QQ 群首屏历史拉取失败");
         }
     }
-    if (needsBackfill() && service.getMsgsBySeqAndCount !== undefined) {
+    if ((coldAnchor || needsBackfill()) && service.getMsgsBySeqAndCount !== undefined) {
         try {
             const seq = before ?? newest;
             const raw = await service.getMsgsBySeqAndCount(target, String(seq), count, true, true);
-            unwrapResult("getMsgsBySeqAndCount", raw);
-            collect(raw.msgList ?? []);
+            collect(unwrapHistoryPage("getMsgsBySeqAndCount", raw));
             // 原生读序号区间也会触发同步，补齐的数据可能在常规历史接口中可见。
-            if (needsBackfill() && (before === undefined || anchor !== undefined)) {
+            if (needsBackfill() && !coldAnchor) {
                 collect(await fetchMessages(service, target, opts));
             }
             if (messages.size < count && oldest > 1 && Number.isFinite(oldest)) {
@@ -131,8 +147,7 @@ export async function fetchGroupHistory(
                     true,
                     true,
                 );
-                unwrapResult("getMsgsBySeqAndCount", older);
-                collect(older.msgList ?? []);
+                collect(unwrapHistoryPage("getMsgsBySeqAndCount", older));
             }
         } catch (err) {
             if (!isKernelError(err) || err.code !== "NOT_FOUND") {

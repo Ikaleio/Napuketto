@@ -95,18 +95,23 @@ function fixture(
             ...success,
             msgList: firstView.filter((msg) => msg.peerUid === target.peerUid).slice(0, count),
         }),
-        getMsgsBySeqAndCount: async (target, seq, count, older, includeSelf) => ({
-            ...success,
-            msgList: messages
-                .filter(
-                    (m) =>
-                        m.peerUid === target.peerUid &&
-                        (seq === "0" || Number(m.msgSeq) <= Number(seq)) &&
-                        older &&
-                        includeSelf,
-                )
-                .slice(0, count),
-        }),
+        getMsgsBySeqAndCount: async (target, seq, count, older, includeSelf) => {
+            const rows = messages.filter((msg) => msg.peerUid === target.peerUid);
+            if (seq !== "0" && !rows.some((msg) => msg.msgSeq === seq)) {
+                return { result: 1, errMsg: "no any more msg!" };
+            }
+            return {
+                ...success,
+                msgList: rows
+                    .filter(
+                        (m) =>
+                            (seq === "0" || Number(m.msgSeq) <= Number(seq)) &&
+                            older &&
+                            includeSelf,
+                    )
+                    .slice(0, count),
+            };
+        },
         setMsgEmojiLikes: async (target, seq, id, type, set) => {
             const key = [target.peerUid, seq, id, type].join("/");
             if (set) state.emoji.add(key);
@@ -215,6 +220,14 @@ it("群历史补齐本地短页，使用 QQ 序号而不是进程内句柄定位
     expect(await history({ count: 2, message_seq: 11 })).toMatchObject({
         retcode: 0,
         data: { messages: [10, 9].map((message_seq) => ({ message_seq })) },
+    });
+    expect(await history({ count: 1, message_seq: 13 })).toMatchObject({
+        retcode: 0,
+        data: { messages: [{ message_seq: 12 }] },
+    });
+    expect(await history({ count: 1, message_seq: 6 })).toMatchObject({
+        retcode: 0,
+        data: { messages: [] },
     });
     expect(await history({ count: 1, message_seq: 0 })).toMatchObject({
         retcode: 0,
