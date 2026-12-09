@@ -210,7 +210,17 @@ export class MediaPreparer {
         const file = await statFile(el.path);
         const md5 = await hashFile(el.path);
         const fileName = basename(el.path);
-        const relPath = await this.placeMediaFile(el.path, ElementType.PIC, md5, fileName);
+        const picSubType = el.subType ?? PIC_SUB_TYPE;
+        // ⚠️ 收藏表情的文件须放在按 picSubType 算出的目录：放进普通图片目录时
+        // wrapper 拒发（`sendMsg 失败: sendStatus=0`），普通图片发送不受影响。
+        const relPath = await this.placeMediaFile(
+            el.path,
+            ElementType.PIC,
+            md5,
+            fileName,
+            RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN,
+            picSubType,
+        );
         const width = positiveInt(el.size?.width);
         const height = positiveInt(el.size?.height);
         const mime = normalizeMime(el.mime);
@@ -224,7 +234,6 @@ export class MediaPreparer {
             picHeight = height ?? probed.height;
             picMime = mime ?? probed.mime;
         }
-        const picSubType = el.subType ?? PIC_SUB_TYPE;
         const summary =
             el.summary ?? (picSubType === PIC_STICKER_SUB_TYPE ? PIC_STICKER_SUMMARY : "");
         return {
@@ -393,6 +402,7 @@ export class MediaPreparer {
      * （getRichMediaFilePathForGuild）→ 边界校验 → util.copyFile 放置 → 返回目标路径。
      *
      * `downloadType`：1 = 原文件（Ori），2 = 缩略图（Thumb，视频缩略图必须）。
+     * `elementSubType`：PIC 的 `picSubType`（`1` 收藏表情），其余元素为 0。
      */
     private async placeMediaFile(
         path: string,
@@ -400,18 +410,19 @@ export class MediaPreparer {
         md5: string,
         fileName: string,
         downloadType = RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN,
+        elementSubType = 0,
     ): Promise<string> {
         const service = this.service;
         const util = this.util;
         const safeFileName = sanitizeMediaFileName(fileName, "file");
         // getRichMediaFilePathForGuild：QQ 内部目标路径（纯文件名，相对数据根）。
-        // 固定入参 elementSubType / thumbSize / downloadType 为 NapCat 同款发送契约值
-        // （未逐字段校准），发送方向固定，改值会破坏富媒体路径计算。
+        // 固定入参 thumbSize / downloadType 为 NapCat 同款发送契约值（未逐字段校准），
+        // 发送方向固定，改值会破坏富媒体路径计算。
         const relPath = service.getRichMediaFilePathForGuild({
             md5HexStr: md5,
             fileName: safeFileName,
             elementType,
-            elementSubType: 0, // 元素子类型（发送固定 0）
+            elementSubType,
             thumbSize: 0, // 缩略图尺寸（发送固定 0，不预生成缩略图）
             needCreate: true,
             downloadType, // 下载类型：1 = 原文件，2 = 缩略图（视频缩略图必须）

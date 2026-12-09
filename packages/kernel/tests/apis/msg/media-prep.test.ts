@@ -178,12 +178,15 @@ describe("MediaPreparer 语音时长精确解析", () => {
 });
 
 describe("MediaPreparer 图片 picSubType / summary", () => {
+    const pathSubTypes: number[] = [];
+
     async function preparePic(el: { subType?: number; summary?: string } = {}) {
         const root = createTempDir("napuketto-pic-sub-");
         const src = join(root, "sticker.png");
         writeFileSync(src, "png");
         const service = {
-            getRichMediaFilePathForGuild(req: { fileName: string }) {
+            getRichMediaFilePathForGuild(req: { fileName: string; elementSubType: number }) {
+                pathSubTypes.push(req.elementSubType);
                 return join(root, "nt_data", "Pic", req.fileName);
             },
         } as unknown as NodeIKernelMsgService;
@@ -212,5 +215,12 @@ describe("MediaPreparer 图片 picSubType / summary", () => {
             picSubType: 1,
             summary: "[喵]",
         });
+    });
+
+    it("目标路径按 picSubType 计算：收藏表情不落进普通图片目录", async () => {
+        pathSubTypes.length = 0;
+        await preparePic();
+        await preparePic({ subType: 1 });
+        expect(pathSubTypes).toEqual([0, 1]);
     });
 });
