@@ -94,6 +94,8 @@ export class MsgBridge {
                 this.richMediaChannel?.emit("Msg/onGroupFileInfoUpdate", update),
             onRichMediaUploadComplete: (update) =>
                 this.richMediaChannel?.emit("Msg/onRichMediaUploadComplete", update),
+            onRichMediaDownloadComplete: (update) =>
+                this.richMediaChannel?.emit("Msg/onRichMediaDownloadComplete", update),
         };
         this.listenerId = this.service.addKernelMsgListener(listener);
     }

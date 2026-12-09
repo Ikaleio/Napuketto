@@ -16,13 +16,17 @@ import type {
     MsgListener,
     NodeIKernelRichMediaService,
     NodeIQQNTWrapperSession,
+    RawElement,
+    RawMessage,
     SendMessageElement,
 } from "../types/index.js";
 import { ChatType, ElementType } from "../types/index.js";
 import type {
     GroupFileUpdate,
+    RichMediaDownloadUpdate,
     RichMediaUploadUpdate,
 } from "../types/services/richmedia-service.js";
+import { RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN } from "./msg/media-contract.js";
 import { sanitizeMediaFileName } from "./msg/media-prep.js";
 import { assertRegularFile } from "./regular-file.js";
 import { checkLooseResult, unwrap, unwrapResult } from "./result.js";
@@ -44,6 +48,7 @@ const SPACE_QUERY_FILE_COUNT = 1;
 const ROOT_FOLDER = "/";
 const GROUP_FILE_QUERY_TIMEOUT = 10_000;
 const GROUP_FILE_UPLOAD_TIMEOUT = 300_000;
+const FORWARD_IMAGE_DOWNLOAD_TIMEOUT = 10_000;
 
 /** 群文件列表条目（fileInfo/folderInfo 取其一）。 */
 export interface GroupFileListItem {
@@ -101,6 +106,53 @@ export class RichMediaApi {
                 bridge.unregister();
             }
         }
+    }
+
+    /** 从浏览态元素下载原图，完成回调返回本地文件路径。 */
+    async downloadForwardImage(msg: RawMessage, elem: RawElement): Promise<string> {
+        const download = this.service.downloadRichMediaInVisit;
+        if (download === undefined || !elem.elementId) {
+            throw kernelError("原生服务不能下载该转发图片", "NOT_FOUND");
+        }
+        return this.withFileEvents(async () => {
+            const event = Promise.withResolvers<RichMediaDownloadUpdate>();
+            const off = this.events.on("Msg/onRichMediaDownloadComplete", (update) => {
+                if (update.msgId === msg.msgId && update.msgElementId === elem.elementId) {
+                    event.resolve(update);
+                }
+            });
+            try {
+                const update = await raceWithTimeout(
+                    Promise.all([
+                        event.promise,
+                        download.call(this.service, {
+                            downloadType: RICH_MEDIA_DOWNLOAD_TYPE_ORIGIN,
+                            thumbSize: 0,
+                            msgId: msg.msgId,
+                            msgRandom: msg.msgRandom ?? "0",
+                            msgSeq: msg.msgSeq,
+                            msgTime: msg.msgTime,
+                            chatType: msg.chatType,
+                            senderUid: msg.senderUid,
+                            peerUid: msg.peerUid,
+                            guildId: msg.guildId ?? "",
+                            elem,
+                            useHttps: true,
+                        }),
+                    ]).then(([result]) => result),
+                    FORWARD_IMAGE_DOWNLOAD_TIMEOUT,
+                    () => {
+                        throw kernelError("转发图片下载超时", "TIMEOUT");
+                    },
+                );
+                if (!update.filePath || update.fileErrCode !== "0") {
+                    throw kernelError(update.fileErrMsg || "转发图片下载失败", "NOT_FOUND");
+                }
+                return update.filePath;
+            } finally {
+                off();
+            }
+        });
     }
 
     /** 英文单词翻译（translate_en2zh）。 */

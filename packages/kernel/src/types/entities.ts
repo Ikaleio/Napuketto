@@ -45,6 +45,8 @@ export interface TextElement {
 export interface PicElement {
     picPath?: string | null;
     picUrl?: string | null;
+    /** QQ CDN 上的原图路径（Linux 载荷通常只有相对路径）。 */
+    originImageUrl?: string | null;
     picType?: number | null;
     picWidth?: number | null;
     picHeight?: number | null;

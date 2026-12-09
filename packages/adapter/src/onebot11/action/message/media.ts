@@ -1,14 +1,20 @@
 /** 图片和语音只能经当前账号的消息元素定位，再导出受控快照。 */
 import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
-import { errorMessage, kernelError, type Peer, type RawElement } from "@napuketto/kernel";
+import {
+    errorMessage,
+    kernelError,
+    type Peer,
+    type RawElement,
+    type RawMessage,
+} from "@napuketto/kernel";
 import { AUDIO_FORMATS, type AudioFormat, transcodeAudio } from "@napuketto/media";
 import { z } from "zod";
 import { cacheProtocolDownload } from "../../../internal/domain/media.js";
 import { exportQqMedia } from "../../../internal/infra/local-media.js";
 import { cacheMediaFile, MEDIA_TEMP_ROOT } from "../../../internal/infra/media-cache.js";
 import type { OneBotApi } from "../../api/onebot-api.js";
-import { type MediaKind, mediaKey, mediaKeys } from "../../helper/media-index.js";
+import { forwardImageUrl, type MediaKind, mediaKey, mediaKeys } from "../../helper/media-index.js";
 import { resolveMsgIdAndPeer } from "../../helper/message-unique.js";
 import { defineOb11Action, type Ob11Action } from "../base-action.js";
 
@@ -40,6 +46,7 @@ interface LocatedMedia {
     peer: Peer;
     element: RawElement;
     firstOfKind: boolean;
+    forwardMessage?: RawMessage;
 }
 
 async function locateMedia(
@@ -63,7 +70,13 @@ async function locateMedia(
     if (message === undefined) throw kernelError("找不到文件对应的媒体消息", "NOT_FOUND");
 
     const { msgId, peer } = message;
-    const [msg] = await api.msgApi.fetchMsgsByMsgId(peer, [msgId]);
+    const forward = match?.forward;
+    const msg =
+        forward === undefined
+            ? (await api.msgApi.fetchMsgsByMsgId(peer, [msgId]))[0]
+            : (
+                  await api.msgApi.fetchForwardMessage(peer, forward.parentMsgId, forward.rootMsgId)
+              ).find((node) => node.msgId === msgId);
     const elements = msg?.elements.filter((item) =>
         kind === "image" ? item.picElement != null : item.pttElement != null,
     );
@@ -73,25 +86,32 @@ async function locateMedia(
         return mediaKeys(kind, item).includes(mediaKey(file));
     });
     if (element === undefined) throw kernelError("消息中未找到对应媒体", "NOT_FOUND");
-    return { msgId, peer, element, firstOfKind: element === elements?.[0] };
+    return {
+        msgId,
+        peer,
+        element,
+        firstOfKind: element === elements?.[0],
+        ...(forward === undefined || msg === undefined ? {} : { forwardMessage: msg }),
+    };
 }
 
 async function getImage(payload: GetMediaPayload, api: OneBotApi): Promise<MediaInfoResult> {
-    const { element, msgId, peer } = await locateMedia(payload, "image", api);
+    const { element, msgId, peer, forwardMessage } = await locateMedia(payload, "image", api);
     const pic = element.picElement;
     if (pic == null) throw kernelError("消息不包含图片", "NOT_FOUND");
 
+    const url = forwardMessage === undefined ? pic.picUrl : forwardImageUrl(pic);
     const result: MediaInfoResult = {
         ...(pic.fileSize != null ? { file_size: pic.fileSize } : {}),
         ...(pic.fileName != null ? { file_name: pic.fileName } : {}),
-        ...(pic.picUrl ? { url: pic.picUrl } : {}),
+        ...(url ? { url } : {}),
     };
     for (const source of [pic.sourcePath, pic.picPath]) {
         if (!source) continue;
         const local = await exportQqMedia(source, api.mediaBaseDir, api.cacheDir);
         if (local !== undefined) return { ...result, file: local };
     }
-    if (element.elementId) {
+    if (forwardMessage === undefined && element.elementId) {
         try {
             const downloaded = await api.msgApi.downloadPic(
                 msgId,
@@ -122,6 +142,12 @@ async function getImage(payload: GetMediaPayload, api: OneBotApi): Promise<Media
         } catch (err) {
             api.logger?.warn({ error: errorMessage(err) }, "ob11: 图片主动下载失败，返回原始 URL");
         }
+    }
+    if (forwardMessage !== undefined && result.file === undefined) {
+        const source = await api.richMediaApi.downloadForwardImage(forwardMessage, element);
+        const local = await exportQqMedia(source, api.mediaBaseDir, api.cacheDir);
+        if (local === undefined) throw kernelError("转发图片原图不可用", "NOT_FOUND");
+        result.file = local;
     }
     return result;
 }

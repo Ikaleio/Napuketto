@@ -1,9 +1,25 @@
-import { ChatType, ElementType, type Peer, type RawMessage } from "@napuketto/kernel";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+    ChatType,
+    ElementType,
+    hasFunctionProp,
+    MsgApi,
+    type NodeIKernelMsgService,
+    type NodeIKernelRichMediaService,
+    type NodeIQQNTWrapperSession,
+    type Peer,
+    type RawMessage,
+    RichMediaApi,
+} from "@napuketto/kernel";
 import { describe, expect, it } from "vitest";
 import { createForwardActions } from "../../src/onebot11/action/message/forward.js";
+import { createMediaActions } from "../../src/onebot11/action/message/media.js";
 import type { OneBotApi } from "../../src/onebot11/api/onebot-api.js";
 import { toOb11MessageInfo } from "../../src/onebot11/helper/index.js";
 import { MessageUnique } from "../../src/onebot11/helper/message-unique.js";
+import { stub } from "../internal/stub.js";
 
 function makeForwardMsg(msgId: string, resId: string): RawMessage {
     return {
@@ -112,4 +128,164 @@ describe("OB11 合并转发 resId 映射与 get_forward_msg 联动", () => {
             },
         });
     });
+});
+
+it("一次展开内层转发，保留真实身份与昵称，并按上报的 file 导出内层图片", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ob11-forward-"));
+    try {
+        const fileName = "DEADBEEFDEADBEEFDEADBEEFDEADBEEF.png";
+        const source = join(dir, fileName);
+        const root = makeForwardMsg("root", "outer-res");
+        const placeholder = { peerUid: "284840486", peerUin: "284840486" };
+        const inner = {
+            ...makeForwardMsg("inner", "inner-res"),
+            ...placeholder,
+            senderUin: "1094950020",
+            senderUid: "u_author",
+            sendNickName: "Inner Author",
+        };
+        const image: RawMessage = {
+            ...inner,
+            msgId: "image",
+            senderUin: "1094950020",
+            senderUid: "",
+            sendNickName: "Display Name Only",
+            elements: [
+                {
+                    elementType: ElementType.PIC,
+                    elementId: "image-element",
+                    picElement: {
+                        fileName,
+                        originImageUrl: "/download?appid=1407&fileid=needs-auth",
+                        sourcePath: source,
+                    },
+                },
+                {
+                    elementType: ElementType.PIC,
+                    elementId: "signed-element",
+                    picElement: {
+                        fileName: "signed.jpg",
+                        originImageUrl: "/download?appid=1407&fileid=signed&rkey=from-qq",
+                    },
+                },
+            ],
+        };
+        const ok = { result: 0, errMsg: "" };
+        const fail = () => {
+            throw new Error("无关的原生方法");
+        };
+        let onComplete: ((event: unknown) => void) | undefined;
+        const msgService = stub<NodeIKernelMsgService>({
+            sendMsg: fail,
+            recallMsg: fail,
+            getMsgs: fail,
+            getMsgsByMsgId: async (peer, ids) => ({
+                ...ok,
+                msgList: peer.peerUid === root.peerUid && ids[0] === root.msgId ? [root] : [],
+            }),
+            getMultiMsg: async (peer, rootId, parentId) => {
+                if (peer.peerUid !== root.peerUid || rootId !== root.msgId) return fail();
+                if (parentId === root.msgId) return { ...ok, msgList: [inner] };
+                if (parentId === inner.msgId) return { ...ok, msgList: [image] };
+                return fail();
+            },
+            addKernelMsgListener: (listener) => {
+                if (!hasFunctionProp(listener, "onRichMediaDownloadComplete")) return fail();
+                onComplete = listener.onRichMediaDownloadComplete;
+                return 1;
+            },
+            removeKernelMsgListener: () => {
+                onComplete = undefined;
+            },
+        });
+        const richService = stub<NodeIKernelRichMediaService>({
+            getGroupFileList: fail,
+            downloadRichMediaInVisit: async (request) => {
+                if (
+                    request.msgId !== image.msgId ||
+                    request.elem.elementId !== "image-element" ||
+                    request.peerUid !== placeholder.peerUid
+                ) {
+                    return fail();
+                }
+                await writeFile(source, "full-size forwarded image");
+                onComplete?.({
+                    msgId: image.msgId,
+                    msgElementId: "image-element",
+                    filePath: source,
+                    fileErrCode: "0",
+                    fileErrMsg: "",
+                });
+            },
+        });
+        const session = stub<NodeIQQNTWrapperSession>({
+            getMsgService: () => msgService,
+            getRichMediaService: () => richService,
+        });
+        const unique = new MessageUnique();
+        unique.allocMessage(root);
+        const api = stub<OneBotApi>({
+            messageUnique: unique,
+            msgApi: new MsgApi(session),
+            richMediaApi: new RichMediaApi(session),
+            uidToUin: async () => new Map([["u_author", "246810"]]),
+            mediaBaseDir: dir,
+            cacheDir: join(dir, "cache"),
+        });
+        const getForward = createForwardActions(api).find((a) => a.name === "get_forward_msg");
+        expect(await getForward?.handle({ id: "outer-res" })).toMatchObject({
+            status: "ok",
+            data: {
+                messages: [
+                    {
+                        user_id: 246810,
+                        sender: { user_id: 246810, nickname: "Inner Author" },
+                        message: [
+                            {
+                                type: "forward",
+                                data: {
+                                    id: "inner-res",
+                                    content: [
+                                        {
+                                            user_id: 1094950020,
+                                            sender: {
+                                                user_id: 1094950020,
+                                                nickname: "Display Name Only",
+                                            },
+                                            message: [
+                                                { type: "image", data: { file: fileName } },
+                                                {
+                                                    type: "image",
+                                                    data: {
+                                                        file: "signed.jpg",
+                                                        url: "https://multimedia.nt.qq.com.cn/download?appid=1407&fileid=signed&rkey=from-qq",
+                                                    },
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const getImage = createMediaActions(api).find((a) => a.name === "get_image");
+        const returned = await getImage?.handle({ file: fileName });
+        expect(returned).toMatchObject({ status: "ok", data: { file_name: fileName } });
+        const data = returned?.data;
+        if (
+            !data ||
+            typeof data !== "object" ||
+            !("file" in data) ||
+            typeof data.file !== "string"
+        ) {
+            throw new Error("缺少转发图片快照");
+        }
+        expect(data.file).not.toBe(source);
+        expect(await readFile(data.file, "utf8")).toBe("full-size forwarded image");
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
 });

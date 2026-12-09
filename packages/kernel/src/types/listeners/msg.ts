@@ -3,11 +3,16 @@
  * ⚠️ 部分方法签名为自研描述，事件名约定 `${Service}/${method}`，由 event-channel 编译期推导。
  */
 import type { RawMessage } from "../entities.js";
-import type { GroupFileUpdate, RichMediaUploadUpdate } from "../services/richmedia-service.js";
+import type {
+    GroupFileUpdate,
+    RichMediaDownloadUpdate,
+    RichMediaUploadUpdate,
+} from "../services/richmedia-service.js";
 
 export type RichMediaMsgListener = {
     onGroupFileInfoUpdate: (update: GroupFileUpdate) => void;
     onRichMediaUploadComplete: (update: RichMediaUploadUpdate) => void;
+    onRichMediaDownloadComplete: (update: RichMediaDownloadUpdate) => void;
 };
 
 /** 消息已读上报（peer + 已读 seq）。 */

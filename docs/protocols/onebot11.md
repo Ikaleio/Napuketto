@@ -96,6 +96,11 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 `group_poke` 接受 `group_id` 和 `user_id`，`friend_poke` 只需 `user_id`。
 `send_poke` 有 `group_id` 时戳群成员，否则戳好友。ID 接受正整数或十进制数字字符串，成功返回 `data: {}`。
 
+`get_forward_msg` 的 `messages` 同时包含每条记录的 `sender.nickname`、`sender.user_id` 和
+`user_id`。QQ 未提供可辨认的发送者身份时，保留其占位号。内层转发随 `forward.data.content`
+返回，无需再次调用。图片有可用的 QQ 原图链接时带 `data.url`；也可以用返回的 `data.file`
+调用 `get_image` 下载原图。
+
 ## 事件
 
 - **消息**：`group`（normal）/ `private`（friend / group 临时会话）；`sender.role` 由

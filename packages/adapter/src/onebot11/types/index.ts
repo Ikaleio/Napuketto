@@ -25,7 +25,7 @@ export type OB11MessageSegment =
           type: "reply";
           data: { id: string; message_seq?: number } | { id?: never; message_seq: number };
       }
-    | { type: "forward"; data: { id: string } }
+    | { type: "forward"; data: { id: string; content?: OB11MessageInfo[] } }
     | { type: "json"; data: { data: string } }
     | { type: "xml"; data: { data: string } }
     | { type: "string"; data: { text: string } };

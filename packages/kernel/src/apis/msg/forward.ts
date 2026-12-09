@@ -164,19 +164,21 @@ export async function sendForwardMessage(
 
 /**
  * 获取合并转发内容（get_forward_msg）。
- * QQNT 9.9.37-54395 实测：getMultiMsg(peer, rootMsgId, parentMsgId) 顶层合并转发第三参传 msgId 本身。
+ * getMultiMsg(peer, rootMsgId, parentMsgId)：顶层两 ID 相同；内层 msgId 只在转发记录中有效。
  */
 export async function fetchForwardMessage(
     service: NodeIKernelMsgService,
     peer: Peer,
     msgId: string,
+    rootMsgId: string = msgId,
 ): Promise<RawMessage[]> {
-    const msgs = await fetchMsgsByMsgId(service, peer, [msgId]);
-    const [first] = msgs;
-    if (first === undefined || extractForwardResId(first) === null) {
-        throw kernelError("消息不包含合并转发内容", "NOT_FOUND");
+    if (msgId === rootMsgId) {
+        const [first] = await fetchMsgsByMsgId(service, peer, [msgId]);
+        if (first === undefined || extractForwardResId(first) === null) {
+            throw kernelError("消息不包含合并转发内容", "NOT_FOUND");
+        }
     }
-    const raw = await service.getMultiMsg(peer, msgId, msgId);
+    const raw = await service.getMultiMsg(peer, rootMsgId, msgId);
     unwrapResult("getMultiMsg", raw);
     return raw.msgList ?? [];
 }

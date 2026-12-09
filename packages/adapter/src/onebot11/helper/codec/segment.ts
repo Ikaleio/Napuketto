@@ -279,6 +279,8 @@ export function segmentsToCqMessage(segments: OB11MessageSegment[]): string {
     for (const seg of segments) {
         if (seg.type === "text" || seg.type === "string") {
             out += escapeCqText(seg.data.text);
+        } else if (seg.type === "forward") {
+            out += encodeCqCode(seg.type, { id: seg.data.id });
         } else {
             out += encodeCqCode(seg.type, seg.data);
         }

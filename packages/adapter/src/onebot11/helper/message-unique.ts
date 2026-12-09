@@ -9,7 +9,7 @@
  */
 import type { Peer, RawMessage } from "@napuketto/kernel";
 import { kernelError, toCanonicalElements } from "@napuketto/kernel";
-import { Ob11MediaIndex } from "./media-index.js";
+import { type ForwardMediaContext, Ob11MediaIndex } from "./media-index.js";
 
 /** OB11 message_id 上限（int32 max = 0x7FFF_FFFF）。 */
 const INT32_MAX = 0x7f_ff_ff_ff;
@@ -24,7 +24,20 @@ export class MessageUnique {
     /** 合并转发 resId → { msgId, peer }（供 get_forward_msg 直接按 resId 反查）。 */
     private readonly forwardResIdToEntry = new Map<string, { msgId: string; peer: Peer }>();
 
-    allocMessage(msg: RawMessage): number {
+    allocMessage(msg: RawMessage, forward?: ForwardMediaContext): number {
+        if (forward !== undefined) {
+            // 转发内层消息不能用普通收件箱接口查询，也不能覆盖外层 resId/会话映射。
+            this.mediaIndex.record(msg, forward);
+            return this.alloc(
+                JSON.stringify([
+                    forward.peer.chatType,
+                    forward.peer.peerUid,
+                    forward.rootMsgId,
+                    forward.parentMsgId,
+                    msg.msgId,
+                ]),
+            );
+        }
         const { chatType, peerUid, msgId, msgSeq } = msg;
         const peer = { chatType, peerUid };
         if (msgSeq !== "" && msgSeq !== "0") {

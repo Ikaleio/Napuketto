@@ -11,11 +11,13 @@
  *   → 每条 toOb11MessageInfo → { messages }
  */
 
-import { ChatType, kernelError, type Peer } from "@napuketto/kernel";
+import { ChatType, errorMessage, kernelError, type Peer } from "@napuketto/kernel";
 import { z } from "zod";
 import type { OneBotApi } from "../../api/onebot-api.js";
-import { toOb11MessageInfo } from "../../helper/index.js";
+import type { ForwardMediaContext } from "../../helper/media-index.js";
+import { forwardSenderNeedsLookup, toOb11MessageInfo } from "../../helper/message-info.js";
 import { type MessageUnique, resolveMsgIdAndPeer } from "../../helper/message-unique.js";
+import type { OB11MessageInfo } from "../../types/index.js";
 import {
     defineOb11Action,
     type Ob11Action,
@@ -120,6 +122,64 @@ async function forwardSingleMsg(
     return null;
 }
 
+const MAX_FORWARD_DEPTH = 16;
+const MAX_EXPANDED_NODES = 10_000;
+
+async function readForward(
+    api: OneBotApi,
+    location: ForwardMediaContext,
+    ancestors: Set<string>,
+    budget: { nodes: number },
+): Promise<OB11MessageInfo[]> {
+    const { peer, rootMsgId, parentMsgId } = location;
+    if (ancestors.has(parentMsgId) || ancestors.size >= MAX_FORWARD_DEPTH) {
+        throw kernelError("转发记录嵌套过深或存在循环", "INVALID_PARAM");
+    }
+    const msgs = await api.msgApi.fetchForwardMessage(peer, parentMsgId, rootMsgId);
+    budget.nodes -= msgs.length;
+    if (budget.nodes < 0) throw kernelError("转发记录包含的消息过多", "INVALID_PARAM");
+    const uids = new Set<string>();
+    for (const msg of msgs) {
+        if (forwardSenderNeedsLookup(msg) && msg.senderUid?.startsWith("u_")) {
+            uids.add(msg.senderUid);
+        }
+    }
+    const uidToUin =
+        uids.size === 0
+            ? undefined
+            : await api.uidToUin([...uids]).catch((err: unknown) => {
+                  api.logger?.debug(
+                      { err: errorMessage(err) },
+                      "ob11: 转发记录发送者 UID 转换失败",
+                  );
+                  return undefined;
+              });
+    const ctx = uidToUin === undefined ? {} : { uidToUin };
+    const messages: OB11MessageInfo[] = [];
+    ancestors.add(parentMsgId);
+    try {
+        for (const msg of msgs) {
+            const info = toOb11MessageInfo(msg, api.messageUnique, ctx, location);
+            let content: OB11MessageInfo[] | undefined;
+            for (const segment of info.message) {
+                if (segment.type === "forward") {
+                    content ??= await readForward(
+                        api,
+                        { peer, rootMsgId, parentMsgId: msg.msgId },
+                        ancestors,
+                        budget,
+                    );
+                    segment.data.content = content;
+                }
+            }
+            messages.push(info);
+        }
+    } finally {
+        ancestors.delete(parentMsgId);
+    }
+    return messages;
+}
+
 /** 消息转发域动作工厂（合并转发 ×2 / get_forward_msg / 单条转发 ×2）。 */
 export function createForwardActions(api: OneBotApi): Ob11Action[] {
     return [
@@ -153,9 +213,13 @@ export function createForwardActions(api: OneBotApi): Ob11Action[] {
                 }
                 const byResId = api.messageUnique.resolveForward(String(id));
                 const { msgId, peer } = byResId ?? resolveMsgIdAndPeer(id, api.messageUnique);
-                const msgs = await api.msgApi.fetchForwardMessage(peer, msgId);
                 return {
-                    messages: msgs.map((msg) => toOb11MessageInfo(msg, api.messageUnique)),
+                    messages: await readForward(
+                        api,
+                        { peer, rootMsgId: msgId, parentMsgId: msgId },
+                        new Set(),
+                        { nodes: MAX_EXPANDED_NODES },
+                    ),
                 };
             },
         }),

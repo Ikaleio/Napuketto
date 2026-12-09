@@ -345,8 +345,12 @@ export class MsgApi {
     }
 
     /** 获取合并转发内容（get_forward_msg；resId 取自 multiForwardMsgElement）。 */
-    async fetchForwardMessage(peer: Peer, msgId: string): Promise<RawMessage[]> {
-        return fetchForwardMessage(this.service, peer, msgId);
+    async fetchForwardMessage(
+        peer: Peer,
+        msgId: string,
+        rootMsgId?: string,
+    ): Promise<RawMessage[]> {
+        return fetchForwardMessage(this.service, peer, msgId, rootMsgId);
     }
 
     /** 单条转发（forward_group/friend_single_msg；srcMsgIds 源、dstPeer 目标）。 */

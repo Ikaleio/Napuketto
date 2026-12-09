@@ -4,7 +4,7 @@
  * 只收录 apis/richmedia 需要的方法，其余按需探测后补齐。
  */
 
-import type { Peer } from "../entities.js";
+import type { Peer, RawElement } from "../entities.js";
 import type { GeneralCallResult } from "./msg-service.js";
 
 /** 群文件列表参数（getGroupFileList，说明书参考）。 */
@@ -90,6 +90,14 @@ export interface RichMediaUploadUpdate {
     };
 }
 
+export interface RichMediaDownloadUpdate {
+    msgId: string;
+    msgElementId: string;
+    filePath: string;
+    fileErrCode: string;
+    fileErrMsg: string;
+}
+
 /** 富媒体服务。
  *
  * 注：Native 层 `getRichMediaService()` 返回 Proxy，运行时**不存在**
@@ -97,6 +105,21 @@ export interface RichMediaUploadUpdate {
  * 通过 `MsgService.addKernelMsgListener` 的 `onRichMediaDownloadComplete` 回调接收。
  */
 export interface NodeIKernelRichMediaService {
+    /** 合并转发浏览态没有数据库消息；原生下载需传完整元素及消息元数据。 */
+    downloadRichMediaInVisit?(request: {
+        downloadType: number;
+        thumbSize: number;
+        msgId: string;
+        msgRandom: string;
+        msgSeq: string;
+        msgTime: string;
+        chatType: number;
+        senderUid: string;
+        peerUid: string;
+        guildId: string;
+        elem: RawElement;
+        useHttps: boolean;
+    }): unknown;
     /** 英文单词翻译（translate_en2zh）。 */
     translateEnWordToZn(words: string[]): Promise<GeneralCallResult & { words?: string[] }>;
     /** 群文件列表（get_group_root_files / get_group_files_by_folder）。 */
