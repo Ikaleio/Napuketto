@@ -181,7 +181,7 @@ describe("collectGrayTipUids：nudge 与撤回 UID 收集", () => {
 });
 
 describe("OB11 notice.notify.poke 翻译", () => {
-    it("私聊 busiId=1061 → notice.notify.poke（group_id=0 且不打未翻译警告）", () => {
+    it("私聊 busiId=1061 → notice.notify.poke（含 sender_id，不带 group_id）", () => {
         const { entries, logger } = createWarnCapture();
         const msg = makeNudgeMsg({
             chatType: ChatType.C2C,
@@ -208,8 +208,8 @@ describe("OB11 notice.notify.poke 翻译", () => {
             post_type: "notice",
             notice_type: "notify",
             sub_type: "poke",
-            group_id: 0,
             user_id: 10001,
+            sender_id: 10001,
             target_id: 10002,
         });
         expect(entries).toHaveLength(0);
@@ -275,7 +275,7 @@ describe("OB11 notice.notify.poke 翻译", () => {
             peerUid: "880001",
             senderUid: "u_sender",
             grayTipElement: {
-                subElementType: GrayTipSubType.GROUP_NOTIFY,
+                subElementType: GrayTipSubType.GROUP,
                 aioOpGrayTipElement: { operateType: 1, peerUid: "u_peer" },
             },
         });

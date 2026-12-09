@@ -10,7 +10,7 @@
  *  - group_increase / group_decrease（群成员变动，subElementType=GROUP + TipGroupElement.type）
  *  - group_admin（管理员变更，TipGroupElement.type=BLOCK/UNBLOCK 的 role 语义）
  *  - group_ban（禁言，TipGroupElement.type=SHUT_UP）
- * - notify.poke（戳一戳，aioOpGrayTipElement；⚠️ 待真实 poke 事件验证）
+ * - notify.poke（戳一戳，busiId=1061 或 aioOpGrayTipElement）
  *
  * 未知/未翻译的 grayTip 子类型（JSON/BUDDY/ESSENCE/GROUP_NOTIFY 等）打 raw JSON
  * 日志（ctx.logger 可选）——为后续真实事件校准积累数据。
@@ -35,7 +35,7 @@ export { collectGrayTipUids, hasGrayTip } from "../../internal/domain/gray-tip.j
 
 import {
     firstUntranslatedGrayTip,
-    type JsonGrayTipNudge,
+    NUDGE_BUSI_ID,
     parseJsonGrayTipNudge,
 } from "../../internal/domain/gray-tip.js";
 
@@ -139,52 +139,68 @@ function toRecall(
  * 戳一戳（notify.poke，aioOpGrayTipElement）。
  *
  * ⚠️ 待真实 poke 事件验证：aioOp 载荷的完整字段形状未经实测（实体类型仅有
- * operateType/peerUid 两个已证字段）。当前口径：user_id = 消息发送者，
- * target_id = aioOp.peerUid（C2C 即对端；群内为目标 uid 的假设待校准），
- * group_id = 群号（C2C 为 0）。poke 路径始终打 raw 日志积累校准数据。
+ * operateType/peerUid 两个已证字段）。当前取灰条消息发送者为发起者，
+ * aioOp.peerUid 为被戳者。poke 路径始终打 raw 日志积累校准数据。
  */
-function toPoke(
+function toAioOpPoke(
     msg: RawMessage,
     g: GrayTipElement,
     ctx: NoticeTranslateContext,
 ): OB11NotifyNoticeEvent {
-    const aioOp = g?.aioOpGrayTipElement;
+    const aioOp = g.aioOpGrayTipElement;
     ctx.logger?.warn(
         { raw: JSON.stringify(g)?.slice(0, 2000) },
         "ob11: poke grayTip raw（待真实事件校准）",
     );
-    const isGroup = msg.chatType === ChatType.GROUP;
     const tempSource =
         msg.chatType === ChatType.C2C_TEMP ? numericUin(aioOp?.fromGrpCodeOfTmpChat ?? null) : null;
-    return {
+    return toPoke(
+        msg,
+        toUin(msg.senderUid, ctx) || (numericUin(msg.senderUin ?? null) ?? 0),
+        toUin(aioOp?.peerUid ?? undefined, ctx),
+        ctx,
+        tempSource || undefined,
+    );
+}
+
+/** 戳一戳（NapCat 私聊区分会话对端与发起者）。 */
+function toPoke(
+    msg: RawMessage,
+    senderId: number,
+    targetId: number,
+    ctx: NoticeTranslateContext,
+    tempSource?: number,
+): OB11NotifyNoticeEvent {
+    const notice = {
         time: toUnixSeconds(msg.msgTime),
         self_id: Number(ctx.selfUin),
         post_type: "notice",
         notice_type: "notify",
         sub_type: "poke",
-        group_id: isGroup ? Number(msg.peerUid) : 0,
-        user_id: toUin(msg.senderUid, ctx),
-        target_id: toUin(aioOp?.peerUid ?? "", ctx),
-        ...(tempSource !== null && tempSource > 0 ? { temp_source: tempSource } : {}),
+        target_id: targetId,
+    } as const;
+    if (msg.chatType === ChatType.GROUP) {
+        return { ...notice, group_id: Number(msg.peerUid), user_id: senderId };
+    }
+    const peerId =
+        numericUin(msg.peerUin ?? null) ||
+        toUin(msg.peerUid, ctx) ||
+        (senderId === notice.self_id ? targetId : senderId);
+    return {
+        ...notice,
+        user_id: peerId,
+        sender_id: senderId,
+        ...(tempSource !== undefined ? { temp_source: tempSource } : {}),
     };
 }
 
-/** 戳一戳（notify.poke，jsonGrayTipElement busiId="1061"）。 */
-function toJsonPoke(
-    msg: RawMessage,
-    nudge: JsonGrayTipNudge,
-    ctx: NoticeTranslateContext,
-): OB11NotifyNoticeEvent {
-    return {
-        time: toUnixSeconds(msg.msgTime),
-        self_id: Number(ctx.selfUin),
-        post_type: "notice",
-        notice_type: "notify",
-        sub_type: "poke",
-        group_id: msg.chatType === ChatType.GROUP ? Number(msg.peerUid) : 0,
-        user_id: toUin(nudge.actorUid, ctx) || (numericUin(msg.senderUin ?? null) ?? 0),
-        target_id: toUin(nudge.targetUid, ctx),
-    };
+/** 发送状态回调只处理戳一戳灰条（撤回另有订阅）。 */
+export function hasPokeGrayTip(msg: RawMessage): boolean {
+    return msg.elements.some(
+        ({ grayTipElement }) =>
+            grayTipElement?.jsonGrayTipElement?.busiId === NUDGE_BUSI_ID ||
+            grayTipElement?.aioOpGrayTipElement != null,
+    );
 }
 
 /** 群成员变动事件族（increase/decrease/admin/ban 的联合，映射器返回类型）。 */
@@ -382,17 +398,20 @@ function translateGrayTip(
     if (subType === GrayTipSubType.REVOKE || g.revokeElement != null) {
         return toRecall(msg, g, ctx);
     }
-    if (subType === GrayTipSubType.GROUP) {
-        return toGroupChange(msg, g, ctx);
-    }
-    if (g.aioOpGrayTipElement != null) {
-        // poke（aioOp）：subElementType 归属未实证（BUDDY_NOTIFY/GROUP_NOTIFY 载荷），
-        // 以元素存在性识别；始终打 raw 日志（toPoke 内）
-        return toPoke(msg, g, ctx);
-    }
     const nudge = parseJsonGrayTipNudge(g);
     if (nudge !== undefined) {
-        return toJsonPoke(msg, nudge, ctx);
+        return toPoke(
+            msg,
+            toUin(nudge.actorUid, ctx) || (numericUin(msg.senderUin ?? null) ?? 0),
+            toUin(nudge.targetUid, ctx),
+            ctx,
+        );
+    }
+    if (g.aioOpGrayTipElement != null) {
+        return toAioOpPoke(msg, g, ctx);
+    }
+    if (subType === GrayTipSubType.GROUP) {
+        return toGroupChange(msg, g, ctx);
     }
     // 未知/未翻译子类型：raw 日志（JSON/BUDDY/ESSENCE/GROUP_NOTIFY/FILE 等——
     // friend_add/lucky_notify/honor/essence 等翻译的数据源校准入口）

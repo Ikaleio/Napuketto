@@ -93,6 +93,9 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 `upload_private_file` 发送 `qfile.qq.com` 闪传分享卡片，返回闪传文件集 ID。
 两个动作的 `file` 均接受本地路径与 `file://`。
 
+`group_poke` 接受 `group_id` 和 `user_id`，`friend_poke` 只需 `user_id`。
+`send_poke` 有 `group_id` 时戳群成员，否则戳好友。ID 接受正整数或十进制数字字符串，成功返回 `data: {}`。
+
 ## 事件
 
 - **消息**：`group`（normal）/ `private`（friend / group 临时会话）；`sender.role` 由
@@ -105,6 +108,7 @@ heartbeatInterval = 30000     # WS 探测心跳间隔（毫秒）
 - **通知**：`group_upload`、`group_increase` / `group_decrease`、`group_admin`、
   `group_ban`、`group_card`、`group_recall` / `friend_recall`、`friend_add`、`notify`（poke）、
   `offline_file`、`group_essence`（列表 diff 为唯一发射路径）。
+- **戳一戳**：群聊带 `group_id`，`user_id` 是发起者；私聊不带 `group_id`，`user_id` 是会话对端，`sender_id` 是发起者。两者的 `target_id` 都是被戳者，包括机器人自己发出的戳一戳。
 - **请求**：群邀请/申请来自 `Group/onGroupNotifiesUpdated`；好友申请来自
   `Buddy/onBuddyReqChange`。群通知只推未处理项（`KUNHANDLE`）；好友申请只推**实时待处理**
   项——已读 / 已处理 / 自己发起 / 启动前历史积压（重连时的整批重放）都不上报，剩余项按

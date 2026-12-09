@@ -65,7 +65,7 @@ const ACTION_FACTORIES: Ob11ActionFactory[] = [
     createSystemFileActions,
 ];
 
-/** 构建 OB11 动作注册表（81 个动作，领域工厂遍历注册）。 */
+/** 构建 OB11 动作注册表（领域工厂遍历注册）。 */
 export function createOb11ActionRegistry(deps: Ob11ActionDeps): ActionRegistry<Ob11Action> {
     const registry = new ActionRegistry<Ob11Action>();
     for (const factory of ACTION_FACTORIES) {

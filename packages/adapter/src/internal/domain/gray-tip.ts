@@ -20,6 +20,8 @@ export interface JsonGrayTipNudge {
     actionImgUrl: string;
 }
 
+export const NUDGE_BUSI_ID = "1061";
+
 const jsonGrayTipPayloadSchema = z.object({
     items: z.array(z.unknown()),
 });
@@ -43,7 +45,7 @@ function parseJsonGrayTipItems(jsonStr: string): unknown[] | undefined {
  */
 export function parseJsonGrayTipNudge(grayTip: GrayTipElement): JsonGrayTipNudge | undefined {
     const jsonTip = grayTip.jsonGrayTipElement;
-    if (jsonTip?.busiId !== "1061" || typeof jsonTip.jsonStr !== "string") {
+    if (jsonTip?.busiId !== NUDGE_BUSI_ID || typeof jsonTip.jsonStr !== "string") {
         return undefined;
     }
     const items = parseJsonGrayTipItems(jsonTip.jsonStr);
@@ -116,7 +118,7 @@ export function collectGrayTipUids(msg: RawMessage): string[] {
         if (g == null) {
             continue;
         }
-        collectUids(uids, g.revokeElement?.operatorUid, g.aioOpGrayTipElement?.peerUid);
+        collectUids(uids, g.revokeElement?.operatorUid);
         if (g.revokeElement != null) {
             collectUids(uids, msg.senderUid);
             if (msg.chatType !== ChatType.GROUP) {
@@ -124,8 +126,19 @@ export function collectGrayTipUids(msg: RawMessage): string[] {
             }
         }
         const nudge = parseJsonGrayTipNudge(g);
+        const aioOp = g.aioOpGrayTipElement;
+        if (aioOp != null) {
+            collectUids(uids, msg.senderUid, aioOp.peerUid);
+        }
         if (nudge !== undefined) {
             collectUids(uids, nudge.actorUid, nudge.targetUid);
+        }
+        if (
+            (nudge !== undefined || aioOp != null) &&
+            msg.chatType !== ChatType.GROUP &&
+            !msg.peerUin
+        ) {
+            collectUids(uids, msg.peerUid);
         }
         const grp = g.groupElement;
         if (grp == null) {

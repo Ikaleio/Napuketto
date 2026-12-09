@@ -16,6 +16,7 @@ import {
     collectGrayTipUids,
     hasFileElement,
     hasGrayTip,
+    hasPokeGrayTip,
     toGroupUpload,
     toOb11NoticeEvent,
 } from "../helper/notice.js";
@@ -23,10 +24,22 @@ import {
 /** 消息域处理装配参数 = 管道依赖全集 + enrich（管道共享实例；按需取用字段）。 */
 export type Ob11InboundMessageDeps = Ob11EventPipelineDeps & { enrich: Ob11Enrichment };
 
+/** 跨接收/发送回调的有界去重。 */
+function isDuplicate(seen: Set<string>, msgId: string): boolean {
+    if (seen.has(msgId)) return true;
+    if (seen.size >= 512) {
+        const oldest = seen.values().next();
+        if (!oldest.done) seen.delete(oldest.value);
+    }
+    seen.add(msgId);
+    return false;
+}
+
 /** OB11 消息域处理器（Msg/onRecvMsg 分流与翻译派发）。 */
 export class Ob11InboundMessage {
     private readonly deps: Ob11InboundMessageDeps;
     private readonly recentSelfMessages = new Set<string>();
+    private readonly recentPokes = new Set<string>();
     // 收链路开关（start/subscribeOnly/reload 经 applyConfig 刷新）
     private reportSelfMessage = false;
     private messageFormat: "array" | "string" = "array";
@@ -48,14 +61,7 @@ export class Ob11InboundMessage {
     handleRawMessage(msg: RawMessage): void {
         // grayTip（系统事件）→ notice；否则 → 消息事件
         if (hasGrayTip(msg)) {
-            this.broadcastNotice(msg).catch((err: unknown) => {
-                // uid 查询炸掉丢弃整个 notice 是原语义（enrichment.noticeUidMap
-                // 上抛）；补 debug 日志，不再静默吞
-                this.deps.logger?.debug(
-                    { err: errorMessage(err) },
-                    "ob11: notice 翻译失败（整个事件丢弃）",
-                );
-            });
+            this.handleNotice(msg);
             return;
         }
         // 自身消息：默认不上报（OB11 规范行为；reportSelfMessage=true 时上报）
@@ -63,12 +69,7 @@ export class Ob11InboundMessage {
             if (!this.reportSelfMessage || messageSequence(msg.msgSeq).message_seq === undefined) {
                 return;
             }
-            if (this.recentSelfMessages.has(msg.msgId)) return;
-            if (this.recentSelfMessages.size >= 512) {
-                const oldest = this.recentSelfMessages.values().next();
-                if (!oldest.done) this.recentSelfMessages.delete(oldest.value);
-            }
-            this.recentSelfMessages.add(msg.msgId);
+            if (isDuplicate(this.recentSelfMessages, msg.msgId)) return;
         }
         // 群文件报形式开关（）：on = group_upload notice 替代 message 事件
         if (this.groupUploadAsNotice && msg.chatType === ChatType.GROUP && hasFileElement(msg)) {
@@ -86,6 +87,10 @@ export class Ob11InboundMessage {
 
     /** On Linux, our own sends can arrive only through send-status updates. */
     handleSentMessage(msg: RawMessage): void {
+        if ((msg.sendStatus === 2 || msg.sendStatus === 3) && hasPokeGrayTip(msg)) {
+            this.handleNotice(msg, true);
+            return;
+        }
         if (
             this.reportSelfMessage &&
             msg.sendStatus === 2 &&
@@ -94,6 +99,15 @@ export class Ob11InboundMessage {
         ) {
             this.handleRawMessage(msg);
         }
+    }
+
+    private handleNotice(msg: RawMessage, pokeOnly = false): void {
+        this.broadcastNotice(msg, pokeOnly).catch((err: unknown) => {
+            this.deps.logger?.debug(
+                { err: errorMessage(err) },
+                "ob11: notice 翻译失败（整个事件丢弃）",
+            );
+        });
     }
 
     /**
@@ -113,7 +127,7 @@ export class Ob11InboundMessage {
     }
 
     /** 广播 grayTip → notice 事件（批量 uidToUin 后翻译，纯函数）。 */
-    private async broadcastNotice(msg: RawMessage): Promise<void> {
+    private async broadcastNotice(msg: RawMessage, pokeOnly: boolean): Promise<void> {
         const uidToUin = await this.deps.enrich.noticeUidMap(collectGrayTipUids(msg));
         const notice = toOb11NoticeEvent(msg, {
             selfUin: this.deps.selfUin,
@@ -121,8 +135,18 @@ export class Ob11InboundMessage {
             messageUnique: this.deps.api.messageUnique,
             ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
         });
-        if (notice !== null) {
-            this.deps.broadcast(notice);
+        if (notice === null) return;
+        if (
+            notice.post_type === "notice" &&
+            notice.notice_type === "notify" &&
+            notice.sub_type === "poke"
+        ) {
+            if (msg.msgId !== "" && msg.msgId !== "0" && isDuplicate(this.recentPokes, msg.msgId)) {
+                return;
+            }
+        } else if (pokeOnly) {
+            return;
         }
+        this.deps.broadcast(notice);
     }
 }

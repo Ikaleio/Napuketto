@@ -11,6 +11,7 @@
 
 import { ChatType } from "@napuketto/kernel";
 import { z } from "zod";
+import { NUMERIC_RE } from "../../../internal/domain/uid-uin.js";
 import type { OneBotApi } from "../../api/onebot-api.js";
 import { resolveMsgIdAndPeer } from "../../helper/message-unique.js";
 import {
@@ -18,6 +19,7 @@ import {
     fetchMsgById,
     type Ob11Action,
     positiveIdSchema,
+    resolveTargetPeer,
     resolveUid,
 } from "../base-action.js";
 
@@ -59,15 +61,33 @@ const setInputStatusSchema = z.object({
     event_type: z.number().optional(),
 });
 
+const pokeIdSchema = z
+    .union([z.number(), z.string().regex(NUMERIC_RE).transform(Number)])
+    .pipe(positiveIdSchema);
+const friendPokeSchema = z.object({ user_id: pokeIdSchema });
+const groupPokeSchema = friendPokeSchema.extend({ group_id: pokeIdSchema });
+const sendPokeSchema = friendPokeSchema.extend({ group_id: pokeIdSchema.optional() });
+
 /** 输入中事件类型。 */
 const EVENT_TYPE_TYPING = 1;
 
 /**
  * 消息操作域动作工厂（delete_msg / mark_msg_as_read 系列 / set_msg_emoji_like /
- * set_input_status）。
+ * set_input_status / 戳一戳）。
  */
 export function createMsgOpsActions(api: OneBotApi): Ob11Action[] {
+    const sendPoke = async (payload: z.output<typeof sendPokeSchema>) => {
+        const peer = await resolveTargetPeer(payload, api, "戳一戳需要 user_id");
+        await api.msgApi.sendNudge(peer, {
+            targetUin: String(payload.user_id),
+            callerUin: api.selfUin,
+        });
+        return {};
+    };
     return [
+        defineOb11Action({ name: "group_poke", schema: groupPokeSchema, handle: sendPoke }),
+        defineOb11Action({ name: "friend_poke", schema: friendPokeSchema, handle: sendPoke }),
+        defineOb11Action({ name: "send_poke", schema: sendPokeSchema, handle: sendPoke }),
         defineOb11Action({
             name: "delete_msg",
             schema: deleteMsgSchema,

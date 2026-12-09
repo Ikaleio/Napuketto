@@ -134,18 +134,30 @@ export interface OB11GroupEssenceNoticeEvent extends OB11BaseEvent {
 }
 
 /** 系统通知（go-cqhttp 扩展）：戳一戳 / 红包运气王 / 群荣誉。 */
-export interface OB11NotifyNoticeEvent extends OB11BaseEvent {
+interface OB11NotifyNoticeBase extends OB11BaseEvent {
     post_type: "notice";
     notice_type: "notify";
-    sub_type: "poke" | "lucky_notify" | "honor";
-    group_id: number;
     user_id: number;
     target_id: number;
-    /** 群临时会话戳一戳的来源群号（原生字段存在时）。 */
-    temp_source?: number;
-    /** honor 子类型时的荣誉类型（talkative 龙王 / performer 群聊之火 / emotion 快乐源泉）。 */
-    honor_type?: "talkative" | "performer" | "emotion";
 }
+
+export type OB11NotifyNoticeEvent = OB11NotifyNoticeBase &
+    (
+        | { sub_type: "poke"; group_id: number }
+        | {
+              sub_type: "poke";
+              /** 私聊 user_id 为会话对端，sender_id 为发起者。 */
+              sender_id: number;
+              /** 群临时会话戳一戳的来源群号（原生字段存在时）。 */
+              temp_source?: number;
+          }
+        | {
+              sub_type: "lucky_notify" | "honor";
+              group_id: number;
+              /** honor 子类型时的荣誉类型（talkative 龙王 / performer 群聊之火 / emotion 快乐源泉）。 */
+              honor_type?: "talkative" | "performer" | "emotion";
+          }
+    );
 
 /** 离线文件上传（go-cqhttp 扩展）。 */
 export interface OB11OfflineFileNoticeEvent extends OB11BaseEvent {
