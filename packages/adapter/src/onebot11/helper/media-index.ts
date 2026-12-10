@@ -59,12 +59,12 @@ const FORWARD_MEDIA_KINDS = ["image"] as const;
 const QQ_IMAGE_HOST = "https://gchat.qpic.cn";
 const QQ_NT_IMAGE_HOST = "https://multimedia.nt.qq.com.cn";
 
-/** NapCat 式解析原图路径；没有 NT rkey 时交给 QQ 原生下载，不签发空鉴权 URL。 */
+/** NT 原图路径需要 rkey；未签名时仍可按图片 MD5 在 QQ CDN 定位原图。 */
 export function forwardImageUrl(pic: PicElement): string | undefined {
     if (pic.picUrl) return pic.picUrl;
     if (pic.originImageUrl?.startsWith("/download?")) {
         const url = new URL(pic.originImageUrl, QQ_NT_IMAGE_HOST);
-        return url.searchParams.get("rkey") ? url.href : undefined;
+        if (url.searchParams.get("rkey")) return url.href;
     }
     if (pic.originImageUrl?.startsWith("/gchatpic_new/")) {
         return new URL(pic.originImageUrl, QQ_IMAGE_HOST).href;

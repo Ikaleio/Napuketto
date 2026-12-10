@@ -170,7 +170,7 @@ it.each([
 ])("一次展开内层转发并导出图片：$label", async ({ elements, msgType, wireId }) => {
     const dir = await mkdtemp(join(tmpdir(), "ob11-forward-"));
     try {
-        const fileName = "DEADBEEFDEADBEEFDEADBEEFDEADBEEF.png";
+        const fileName = "native-only.png";
         const source = join(dir, fileName);
         const root = makeForwardMsg("root", "outer-res");
         const placeholder = { peerUid: "284840486", peerUin: "284840486" };
@@ -206,6 +206,14 @@ it.each([
                     picElement: {
                         fileName: "signed.jpg",
                         originImageUrl: "/download?appid=1407&fileid=signed&rkey=from-qq",
+                    },
+                },
+                {
+                    elementType: ElementType.PIC,
+                    elementId: "unsigned-element",
+                    picElement: {
+                        fileName: "deadbeefdeadbeefdeadbeefdeadbeef.jpg",
+                        originImageUrl: "/download?appid=1407&fileid=unsigned",
                     },
                 },
             ],
@@ -300,6 +308,13 @@ it.each([
                                                     data: {
                                                         file: "signed.jpg",
                                                         url: "https://multimedia.nt.qq.com.cn/download?appid=1407&fileid=signed&rkey=from-qq",
+                                                    },
+                                                },
+                                                {
+                                                    type: "image",
+                                                    data: {
+                                                        file: "deadbeefdeadbeefdeadbeefdeadbeef.jpg",
+                                                        url: "https://gchat.qpic.cn/gchatpic_new/0/0-0-DEADBEEFDEADBEEFDEADBEEFDEADBEEF/0",
                                                     },
                                                 },
                                             ],
